@@ -403,17 +403,21 @@ class HomePage(QWidget):
         title.setStyleSheet("font-size:22px;")
         lay.addWidget(title)
         lay.addWidget(BodyLabel("选择你要做的事：", self))
-        lay.addStretch(1)
+        lay.addSpacing(6)
 
-        row = QHBoxLayout()
+        roww = QWidget(self)
+        roww.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        roww.setMinimumHeight(210)
+        row = QHBoxLayout(roww)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(20)
-        c1 = CardWidget(self)
+        c1 = CardWidget(roww)
+        c1.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         l1 = QVBoxLayout(c1)
         l1.setContentsMargins(24, 24, 24, 24)
         l1.setSpacing(10)
         l1.addWidget(StrongBodyLabel("📝 批量重命名", self))
-        hint = BodyLabel("给文件加前缀和编号，可直接导入相机\n例如 DSC001.jpg, DSC002.jpg\n\n"
-                         "💡 把装照片的整个文件夹拖到程序图标上，会自动排序、改名并导入相机", self)
+        hint = BodyLabel("给文件加前缀和编号，可直接导入相机\n例如 DSC001.jpg, DSC002.jpg", self)
         hint.setWordWrap(True)
         l1.addWidget(hint)
         l1.addStretch(1)
@@ -422,7 +426,8 @@ class HomePage(QWidget):
         l1.addWidget(b1)
         row.addWidget(c1, 1)
 
-        c2 = CardWidget(self)
+        c2 = CardWidget(roww)
+        c2.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         l2 = QVBoxLayout(c2)
         l2.setContentsMargins(24, 24, 24, 24)
         l2.setSpacing(10)
@@ -433,7 +438,11 @@ class HomePage(QWidget):
         b2.clicked.connect(self.goReplace.emit)
         l2.addWidget(b2)
         row.addWidget(c2, 1)
-        lay.addLayout(row)
+        lay.addWidget(roww)
+
+        tip = CaptionLabel("💡 把装照片的整个文件夹拖到程序图标上，会自动排序、改名并导入相机", self)
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
         lay.addStretch(2)
 
 
@@ -723,32 +732,43 @@ class RenameRulePage(CardWidget):
 # ---------------------------------------------------------------------------
 # 重命名：输出
 # ---------------------------------------------------------------------------
-class RenameOutputPage(CardWidget):
+class RenameOutputPage(QWidget):
     cameraDetected = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.camera = None
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 18, 24, 18); lay.setSpacing(10)
-        lay.addWidget(StrongBodyLabel("输出位置", self))
+        self.setObjectName("ro")
 
-        self.rb_copy = RadioButton("复制到新目录（推荐，原文件不动）", self)
+        # 内容放进滚动区，执行按钮固定在底部，窗口再矮也点得到
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8); root.setSpacing(8)
+        self.scroll = ScrollArea(self)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+        body = CardWidget(self.scroll)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(24, 18, 24, 18); lay.setSpacing(10)
+        lay.addWidget(StrongBodyLabel("输出位置", body))
+
+        self.rb_copy = RadioButton("复制到新目录（推荐，原文件不动）", body)
         self.rb_copy.setChecked(True)
         lay.addWidget(self.rb_copy)
         rd = QHBoxLayout()
-        self.dir = LineEdit(self); self.dir.setPlaceholderText("选择输出目录")
-        self.browse = PushButton("浏览…", self, FIF.FOLDER)
+        self.dir = LineEdit(body); self.dir.setPlaceholderText("选择输出目录")
+        self.browse = PushButton("浏览…", body, FIF.FOLDER)
         rd.addWidget(self.dir, 1); rd.addWidget(self.browse)
         lay.addLayout(rd)
 
-        self.rb_in = RadioButton("原地重命名（直接改原文件名，不可撤销）", self)
+        self.rb_in = RadioButton("原地重命名（直接改原文件名，不可撤销）", body)
         self.rb_in.setStyleSheet("color:#c42b1c;")
         lay.addWidget(self.rb_in)
 
-        self.rb_cam = RadioButton("直接导入相机（自动接续相机里已有的编号）", self)
+        self.rb_cam = RadioButton("直接导入相机（自动接续相机里已有的编号）", body)
         lay.addWidget(self.rb_cam)
-        camcard = CardWidget(self)
+        camcard = CardWidget(body)
         cl = QHBoxLayout(camcard)
         cl.setContentsMargins(14, 10, 14, 10); cl.setSpacing(10)
         self.cam_label = CaptionLabel("正在查找相机…", camcard)
@@ -757,13 +777,21 @@ class RenameOutputPage(CardWidget):
         cl.addWidget(self.cam_label, 1); cl.addWidget(self.cam_refresh)
         lay.addWidget(camcard)
 
-        lay.addWidget(StrongBodyLabel("目标位置已存在同名文件时", self))
-        self.conflict = ComboBox(self); self.conflict.addItems(["跳过", "覆盖", "中止并报错"])
+        lay.addWidget(StrongBodyLabel("目标位置已存在同名文件时", body))
+        self.conflict = ComboBox(body); self.conflict.addItems(["跳过", "覆盖", "中止并报错"])
         lay.addWidget(self.conflict)
         lay.addStretch(1)
-        self.btn_run = PrimaryPushButton("执行重命名", self, FIF.ACCEPT)
+        self.scroll.setWidget(body)
+        root.addWidget(self.scroll, 1)
+
+        bar = CardWidget(self)
+        self.bar = bar
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(16, 10, 16, 10)
+        self.btn_run = PrimaryPushButton("执行重命名", bar, FIF.ACCEPT)
         self.btn_run.setFixedHeight(40); self.btn_run.setMinimumWidth(200)
-        lay.addWidget(self.btn_run, 0, Qt.AlignRight)
+        bl.addStretch(1); bl.addWidget(self.btn_run)
+        root.addWidget(bar, 0)
 
         self.browse.clicked.connect(self._pick)
         self.cam_refresh.clicked.connect(lambda: self.refresh_camera(autofill=True))
@@ -873,7 +901,7 @@ class ReplacePage(QWidget):
         lb2 = QHBoxLayout()
         lb2.addStretch(1); lb2.addWidget(CaptionLabel("排序：", self)); lb2.addWidget(self.os)
         lc.addLayout(lb2)
-        self.ot = TableWidget(self); self.ot.setMinimumHeight(130)
+        self.ot = TableWidget(self); self.ot.setMinimumHeight(160)
         make_table(self.ot, ["#", "文件名", "大小"])
         lc.addWidget(self.ot, 1)
         top.addLayout(lc, 1)
@@ -892,15 +920,15 @@ class ReplacePage(QWidget):
         rb2 = QHBoxLayout()
         rb2.addStretch(1); rb2.addWidget(CaptionLabel("排序：", self)); rb2.addWidget(self.ns)
         rc.addLayout(rb2)
-        self.nt = TableWidget(self); self.nt.setMinimumHeight(130)
+        self.nt = TableWidget(self); self.nt.setMinimumHeight(160)
         make_table(self.nt, ["#", "文件名", "大小"])
         rc.addWidget(self.nt, 1)
         top.addLayout(rc, 1)
-        lay.addLayout(top, 2)
+        lay.addLayout(top, 3)
 
         lay.addWidget(StrongBodyLabel("对应关系", self))
         self.mt = TableWidget(self)
-        self.mt.setMinimumHeight(140)
+        self.mt.setMinimumHeight(150)
         make_table(self.mt, ["#", "旧文件（保留名）", "←", "新文件（内容来源）"])
         lay.addWidget(self.mt, 2)
 
@@ -914,7 +942,6 @@ class ReplacePage(QWidget):
         self.bakbrowse = PushButton("浏览…", self, FIF.FOLDER)
         brow.addWidget(self.bakdir, 1); brow.addWidget(self.bakbrowse)
         lay.addLayout(brow)
-        lay.addStretch(1)
 
         self.scroll.setWidget(self.body)
         root.addWidget(self.scroll, 1)
@@ -1141,7 +1168,7 @@ class MainWindow(FluentWindow):
         # 每个功能页套一层滚动区：窗口再小也能滚到所有控件
         self.w_rf = self._scrolled(self.rf, "rf")
         self.w_rr = self._scrolled(self.rr, "rr")
-        self.w_ro = self._scrolled(self.ro, "ro")
+        self.w_ro = self.ro
         self.w_rp = self.rp
         self.rp.setObjectName("rp")
         self.w_st = self._scrolled(self.st, "st")
