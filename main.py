@@ -22,7 +22,7 @@ from qfluentwidgets import (
     PushButton, ComboBox, CheckBox, LineEdit, BodyLabel,
     CaptionLabel, CardWidget, StrongBodyLabel, InfoBar, InfoBarPosition,
     FluentIcon as FIF, RadioButton, PrimaryPushButton, HyperlinkLabel,
-    TableWidget, ScrollArea, setCustomStyleSheet,
+    TableWidget, ScrollArea, setCustomStyleSheet, MessageBox,
 )
 
 APP_TITLE = "相机照片工具"
@@ -260,6 +260,116 @@ def scan_cameras(roots=None) -> list[CameraInfo]:
             found.append(best)
     return found
 
+# ---------------------------------------------------------------------------
+# 拖到图标启动：一键「排序 → 改名 → 导入相机」
+# ---------------------------------------------------------------------------
+def _dialog_parent() -> QWidget:
+    """给独立弹窗一个铺满屏幕的临时父窗口，让弹窗居中（本身不显示）。"""
+    w = QWidget()
+    w.setWindowTitle(APP_TITLE)
+    scr = QApplication.primaryScreen()
+    if scr:
+        w.setGeometry(scr.availableGeometry())
+    return w
+
+
+def ask_confirm(title: str, content: str, yes_text="确认导入", no_text="取消") -> bool:
+    p = _dialog_parent()
+    box = MessageBox(title, content, p)
+    box.yesButton.setText(yes_text)
+    box.cancelButton.setText(no_text)
+    return bool(box.exec())
+
+
+def show_info(title: str, content: str):
+    p = _dialog_parent()
+    box = MessageBox(title, content, p)
+    box.cancelButton.hide()
+    box.yesButton.setText("知道了")
+    box.exec()
+
+
+def collect_images(paths: list[str]) -> tuple[list[str], int]:
+    """收集图片文件（文件夹则递归），返回 (图片列表, 跳过的非图片数量)。"""
+    files, skipped, seen = [], 0, set()
+    for p in paths:
+        if os.path.isdir(p):
+            for root, _, names in os.walk(p):
+                for f in names:
+                    fp = os.path.join(root, f)
+                    if os.path.splitext(f)[1].lower() in IMAGE_EXTS:
+                        a = os.path.abspath(fp)
+                        if a not in seen:
+                            seen.add(a); files.append(a)
+                    else:
+                        skipped += 1
+        elif os.path.isfile(p):
+            if os.path.splitext(p)[1].lower() in IMAGE_EXTS:
+                a = os.path.abspath(p)
+                if a not in seen:
+                    seen.add(a); files.append(a)
+            else:
+                skipped += 1
+    return files, skipped
+
+
+def plan_quick_import(files: list[str], cam: CameraInfo):
+    """按名称自然排序后，接续相机编号生成目标文件名。"""
+    items = [FileItem(f) for f in files]
+    sort_items(items, "name", True)
+    names = [f"{cam.prefix}{str(cam.next_num + i).zfill(cam.digits)}{cam.ext}"
+             for i in range(len(items))]
+    return items, names
+
+
+def build_quick_msg(cam: CameraInfo, items, names, skipped: int) -> str:
+    msg = (f"已识别相机：{cam.drive[:-1] if cam.drive.endswith(os.sep) else cam.drive}"
+           f"{os.sep}DCIM{os.sep}{cam.folder}\n"
+           f"相机里已有 {cam.count} 张，最后一张 {cam.last_file}\n\n"
+           f"将按名称排序导入 {len(items)} 个文件：\n"
+           f"  {names[0]}  …  {names[-1]}\n"
+           f"同名文件跳过，原文件不动。")
+    if skipped:
+        msg += f"\n（已跳过 {skipped} 个非图片文件）"
+    last_no = cam.next_num + len(items) - 1
+    if last_no >= 10 ** cam.digits:
+        msg += f"\n⚠ 末尾编号 {last_no} 会超出 {cam.digits} 位，相机可能不认"
+    return msg
+
+
+def quick_import(paths: list[str]) -> bool:
+    """返回 True 表示整件事已经办完（可以退出）；False 表示要打开主界面。"""
+    files, skipped = collect_images(paths)
+    if not files:
+        show_info("没有找到图片", "拖入的内容里没有找到图片文件。\n只支持 jpg / png / heic / raw 等常见图片格式。")
+        return False
+
+    cams = scan_cameras()
+    if not cams:
+        show_info("未检测到相机",
+                  "没有识别到相机存储卡（DCIM/xxxMEDIA）。\n"
+                  "接下来会打开主界面，这些文件已经帮你加好了。")
+        return False
+
+    cam = cams[0]
+    items, names = plan_quick_import(files, cam)
+    if not ask_confirm("导入到相机", build_quick_msg(cam, items, names, skipped)):
+        return False
+
+    ok = sk = fl = 0
+    for it, nm in zip(items, names):
+        dest = os.path.join(cam.root, nm)
+        if os.path.exists(dest):
+            sk += 1
+            continue
+        try:
+            shutil.copy2(it.path, dest); ok += 1
+        except OSError:
+            fl += 1
+
+    show_info("导入完成", f"成功 {ok} 个，跳过 {sk} 个，失败 {fl} 个\n目标：{cam.root}")
+    return True
+
 
 def make_table(table: TableWidget, headers: list[str]):
     table.setColumnCount(len(headers))
@@ -302,7 +412,10 @@ class HomePage(QWidget):
         l1.setContentsMargins(24, 24, 24, 24)
         l1.setSpacing(10)
         l1.addWidget(StrongBodyLabel("📝 批量重命名", self))
-        l1.addWidget(BodyLabel("给文件加前缀和编号，可直接导入相机\n例如 DSC001.jpg, DSC002.jpg", self))
+        hint = BodyLabel("给文件加前缀和编号，可直接导入相机\n例如 DSC001.jpg, DSC002.jpg\n\n"
+                         "💡 把装照片的整个文件夹拖到程序图标上，会自动排序、改名并导入相机", self)
+        hint.setWordWrap(True)
+        l1.addWidget(hint)
         l1.addStretch(1)
         b1 = PrimaryPushButton("进入重命名", self)
         b1.clicked.connect(self.goRename.emit)
@@ -967,11 +1080,14 @@ class SettingsPage(QWidget):
         l1 = QVBoxLayout(card1)
         l1.setContentsMargins(20, 16, 20, 16); l1.setSpacing(8)
         l1.addWidget(StrongBodyLabel("关于项目", self))
-        l1.addWidget(BodyLabel(f"{APP_TITLE} v1.5", self))
+        l1.addWidget(BodyLabel(f"{APP_TITLE} v1.6", self))
         l1.addWidget(CaptionLabel("相机照片批量重命名 + 批量替换内容工具", self))
         w1 = CaptionLabel("支持识别相机存储卡，自动接续编号并直接导入", self)
         w1.setWordWrap(True)
         l1.addWidget(w1)
+        w2 = CaptionLabel("把文件夹拖到程序图标上，可一键完成「排序 → 改名 → 导入相机」", self)
+        w2.setWordWrap(True)
+        l1.addWidget(w2)
         l1.addWidget(CaptionLabel("字体：OPPO Sans（免费商用）", self))
         l1.addWidget(CaptionLabel("作者：yelina123", self))
         link = HyperlinkLabel("GitHub 仓库", self); link.setUrl(GITHUB_URL)
@@ -1008,7 +1124,7 @@ class SettingsPage(QWidget):
 # 主窗口
 # ---------------------------------------------------------------------------
 class MainWindow(FluentWindow):
-    def __init__(self):
+    def __init__(self, preload=None):
         super().__init__()
         self.setWindowTitle(APP_TITLE)
         # 允许缩到很小；内容超出时由滚动区接管，按钮不会够不着
@@ -1052,6 +1168,17 @@ class MainWindow(FluentWindow):
         self.rp.load_defaults(s.get("replace", {}))
         self._rp()
         self._restore_geometry(s.get("window", {}))
+
+        if preload:
+            paths = []
+            for p in preload:
+                if os.path.isdir(p):
+                    for root, _, names in os.walk(p):
+                        for f in names:
+                            paths.append(os.path.join(root, f))
+                else:
+                    paths.append(p)
+            self.rf._add(paths)
 
     def _scrolled(self, page: QWidget, name: str) -> ScrollArea:
         sa = ScrollArea(self)
@@ -1236,7 +1363,20 @@ def main():
         if fams: fam = fams[0]
     app.setFont(QFont(fam, 10))
     setTheme(Theme.LIGHT)
-    win = MainWindow(); win.show()
+
+    # 拖到 exe 图标启动时，Windows 会把路径作为命令行参数传进来
+    args = [a for a in sys.argv[1:] if not a.startswith("-") and os.path.exists(a)]
+    if args:
+        try:
+            done = quick_import(args)
+        except Exception as e:      # 无控制台窗口，出错要弹出来
+            show_info("处理失败", str(e))
+            done = False
+        if done:
+            sys.exit(0)
+
+    win = MainWindow(preload=args or None)
+    win.show()
     sys.exit(app.exec())
 
 

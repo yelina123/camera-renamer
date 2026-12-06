@@ -9,6 +9,8 @@ Windows 10 / 11 下的 GUI 批量重命名工具，专为「往相机里导图�
 
 ## 功能
 
+- **拖到图标一键导入**：把装照片的整个文件夹拖到 `camera-renamer.exe` 图标上，
+  程序自动排序 → 接续编号 → 导入相机，只弹一个确认框，点确认就完事（无相机时自动打开主界面）
 - 拖入照片，或选择一个文件夹批量处理
 - 排序：按名称（自然排序，`幻灯片 2` 排在 `幻灯片 10` 前）/ 修改时间 / 大小，升降序
 - 命名规则：前缀（分隔符直接写在前缀里，如 `DSC_`）、起始号、终止号、数字位数（`001` / `1` 两种风格）
@@ -46,6 +48,7 @@ python -m PyInstaller -w -n camera-renamer --noconfirm --add-data "assets/fonts;
 ```bash
 python tests/test_logic.py   # 自然排序 + 相机目录识别
 python tests/test_gui.py     # 端到端：识别相机→自动编号→真实写文件
+python tests/test_quick.py   # 拖拽启动：递归收集→排序→一键导入
 ```
 
 ## 字体
