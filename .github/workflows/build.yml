@@ -1,0 +1,70 @@
+name: 构建与测试
+
+on:
+  push:
+    branches: [ main, rust-rewrite ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: 测试（Linux）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 安装 GUI 构建依赖
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libgl1-mesa-dev
+
+      - name: 单元测试
+        run: cargo test --workspace --all-targets
+
+      - name: 编译检查（含 GUI）
+        run: cargo build --workspace
+
+  windows:
+    name: 打包 Windows 版
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 构建
+        run: cargo build --release --workspace
+
+      - name: 校验产物
+        shell: pwsh
+        run: |
+          foreach ($exe in @("camera-renamer.exe", "ccr.exe")) {
+            $p = "target/release/$exe"
+            if (-not (Test-Path $p)) { Write-Error "未生成 $exe"; exit 1 }
+            $mb = (Get-Item $p).Length / 1MB
+            Write-Host ("{0}: {1:N1} MB" -f $exe, $mb)
+          }
+
+      - name: 打包
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/camera-renamer | Out-Null
+          Copy-Item target/release/camera-renamer.exe out/camera-renamer/
+          Copy-Item target/release/ccr.exe out/camera-renamer/
+          Copy-Item README.md, LICENSE out/camera-renamer/
+          Copy-Item -Recurse addin out/camera-renamer/addin
+          Copy-Item -Recurse docs out/camera-renamer/docs
+          Compress-Archive -Path out/camera-renamer -DestinationPath camera-renamer-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-renamer-windows-x64
+          path: camera-renamer-windows-x64.zip
+          retention-days: 30

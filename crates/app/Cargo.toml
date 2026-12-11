@@ -1,0 +1,21 @@
+[package]
+name = "camera-renamer"
+description = "相机照片工具：批量重命名 / 批量替换 / 直接导入相机 / PowerPoint 插件"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ccr-core = { path = "../core" }
+ccr-service = { path = "../service" }
+ccr-ppt = { path = "../ppt" }
+serde_json = { workspace = true }
+egui = "0.29"
+egui_extras = { version = "0.29", default-features = false }
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
+rfd = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "x11"] }
