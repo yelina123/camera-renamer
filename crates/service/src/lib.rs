@@ -660,6 +660,7 @@ fn base_headers() -> Vec<Header> {
         hdr("Access-Control-Allow-Origin", "*"),
         hdr("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"),
         hdr("Access-Control-Allow-Headers", "Content-Type"),
+        hdr("Access-Control-Allow-Private-Network", "true"),
         hdr("Access-Control-Max-Age", "86400"),
         hdr("X-Content-Type-Options", "nosniff"),
     ]
