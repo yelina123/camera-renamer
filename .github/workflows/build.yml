@@ -60,7 +60,8 @@ jobs:
           Set-Content -Path (Join-Path $dir "a.jpg") -Value "x"
           $expected = (Resolve-Path $dir).Path
           $env:CCR_PROBE_OUT = Join-Path $env:RUNNER_TEMP "probe.json"
-          & .\target\release\camera-renamer.exe $expected
+          $proc = Start-Process -FilePath ".\target\release\camera-renamer.exe" -ArgumentList @($expected) -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "程序退出码 $($proc.ExitCode)" }
           if (-not (Test-Path $env:CCR_PROBE_OUT)) { throw "程序没有写出解析结果" }
           $j = Get-Content $env:CCR_PROBE_OUT -Raw | ConvertFrom-Json
           Write-Host ("识别到: " + ($j.paths -join ", "))

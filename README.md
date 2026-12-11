@@ -88,6 +88,8 @@ slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
 
 老版本 Office 没有 PowerPointApi 1.8 也不耽误：「PPT 导入」页可以选一个 pptx，由桌面程序调用本机 PowerPoint 导出（失败再退 LibreOffice），或命令行 `ccr import-ppt`。
 
+面板页面托管在 GitHub Pages，所以第一次打开需要联网；幻灯片只在本机 `127.0.0.1` 上传输，不上传任何图片。程序没开时，面板会通过 `ccr://` 把它拉起来再继续。
+
 安装细节、证书、端口、侧载排错 → [`docs/addin.md`](docs/addin.md)
 
 ## 快速开始
@@ -228,6 +230,12 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 <summary><b>面板说「本地服务没有响应」？</b></summary>
 
 `camera-renamer.exe` 没开，或 8766 端口被占用。「PPT 导入」页能看到端口和错误原因；也可以在设置里换端口，重启服务后重装一次插件清单。
+</details>
+
+<details>
+<summary><b>没网还能用插件吗？</b></summary>
+
+面板页面本身托管在 GitHub Pages，首次打开需要联网；加载后浏览器会缓存。真正传图是页面 → `https://127.0.0.1:8766`，不出本机。完全离线环境可以用「PPT 文件」页或 `ccr import-ppt`，不依赖网络。
 </details>
 
 <details>
