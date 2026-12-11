@@ -17,7 +17,7 @@
 | 程序 | 装过 `camera-renamer.exe` 并点过一次「安装插件」（它会注册 `ccr://`，面板可自动拉起） |
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
-老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「PPT 导入」页选文件，或 `ccr import-ppt`，
+老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「更多功能 → PPT 文件」选文件，或 `ccr import-ppt`，
 由桌面程序调用本机 PowerPoint 的 COM 接口导出（再不行退到 LibreOffice + pdftoppm）。
 
 ---
@@ -90,7 +90,7 @@ netstat -ano | findstr 8766
 curl.exe http://127.0.0.1:8765/api/health
 ```
 
-程序「PPT 导入」页会写出具体错误；也可以在设置里换端口 → 保存并重启服务 → 重装一次清单。
+程序「设置 → PowerPoint 插件」会写出具体错误；也可以在那里换端口 → 保存并重启服务 → 重装一次清单。
 </details>
 
 <details>
@@ -116,7 +116,7 @@ curl.exe http://127.0.0.1:8765/api/health
 <details>
 <summary><b>提示「当前 Office 版本不支持逐页导出图片」</b></summary>
 
-缺少 PowerPointApi 1.8。升级到 Microsoft 365，或改用「PPT 导入 → 选择 pptx」（走本机 PowerPoint COM）。
+缺少 PowerPointApi 1.8。升级到 Microsoft 365，或改用「更多功能 → PPT 文件 → 选择 pptx」（走本机 PowerPoint COM）。
 </details>
 
 <details>

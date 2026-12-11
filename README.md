@@ -86,7 +86,7 @@ slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
 
 **为什么绕这一圈？** Office 加载项跑在沙箱里，碰不到磁盘；`getImageAsBase64()` 又是 PowerPoint 自己渲染的，字体、SmartArt、动画初始状态全都对——比任何第三方 pptx 渲染器都准。所以让页面取图，让本地服务落盘。
 
-老版本 Office 没有 PowerPointApi 1.8 也不耽误：「PPT 导入」页可以选一个 pptx，由桌面程序调用本机 PowerPoint 导出（失败再退 LibreOffice），或命令行 `ccr import-ppt`。
+老版本 Office 没有 PowerPointApi 1.8 也不耽误：「更多功能 → PPT 文件」可以选一个 pptx，由桌面程序调用本机 PowerPoint 导出（失败再退 LibreOffice），或命令行 `ccr import-ppt`。
 
 面板页面托管在 GitHub Pages，所以第一次打开需要联网；幻灯片只在本机 `127.0.0.1` 上传输，不上传任何图片。程序没开时，面板会通过 `ccr://` 把它拉起来再继续。
 
@@ -229,7 +229,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 <details>
 <summary><b>面板说「本地服务没有响应」？</b></summary>
 
-`camera-renamer.exe` 没开，或 8766 端口被占用。「PPT 导入」页能看到端口和错误原因；也可以在设置里换端口，重启服务后重装一次插件清单。
+`camera-renamer.exe` 没开，或 8766 端口被占用。「设置 → PowerPoint 插件」能看到端口和错误原因；也可以在那里换端口，重启服务后重装一次插件清单。
 </details>
 
 <details>
