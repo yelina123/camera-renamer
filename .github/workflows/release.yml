@@ -1,0 +1,46 @@
+name: 发布
+
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 打标签发布 Windows 版
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: 构建
+        run: cargo build --release --workspace
+
+      - name: 打包
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/camera-renamer | Out-Null
+          Copy-Item target/release/camera-renamer.exe out/camera-renamer/
+          Copy-Item target/release/ccr.exe out/camera-renamer/
+          Copy-Item README.md, LICENSE out/camera-renamer/
+          Copy-Item -Recurse addin out/camera-renamer/addin
+          Copy-Item -Recurse docs out/camera-renamer/docs
+          Compress-Archive -Path out/camera-renamer -DestinationPath camera-renamer-windows-x64.zip -Force
+
+      - name: 上传到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: camera-renamer-windows-x64.zip
+          generate_release_notes: true
+          body: |
+            相机照片工具 v2.0 —— Rust 重写版，附带 PowerPoint 插件。
+
+            - 解压后双击 `camera-renamer.exe`；命令行用 `ccr.exe`
+            - PPT 插件：程序内「PPT 导入」→「安装插件到 PowerPoint」，重启 PowerPoint 后「开始」选项卡出现「导入到相机」
+            - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)

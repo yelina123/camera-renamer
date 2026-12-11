@@ -1,12 +1,19 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# 构建产物
+dist/
+build/
+*.zip
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
+Cargo.lock.bak
+
+# Python（legacy 目录）
 __pycache__/
 *.pyc
-*.pyo
-.DS_Store
-*.spec
-build/
-dist/
 .venv/
-venv/
-shot_*.png
-screenshot.py
-tmp/

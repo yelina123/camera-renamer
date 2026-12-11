@@ -1,0 +1,11 @@
+[package]
+name = "ccr-ppt"
+description = "把 pptx 拆成图片（PowerPoint COM / LibreOffice 兜底）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ccr-core = { path = "../core" }

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>导入到相机</title>
+  <link rel="stylesheet" href="taskpane.css" />
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <span class="logo"></span>
+      <div>
+        <h1>导入到相机</h1>
+        <p class="sub">幻灯片 → 相机存储卡</p>
+      </div>
+    </div>
+    <span id="dot" class="dot" title="正在检查本地服务"></span>
+  </header>
+
+  <main>
+    <!-- 本地服务没起来 -->
+    <section id="offline" class="card hidden">
+      <h2 class="err">本地服务没有响应</h2>
+      <p>幻灯片要通过桌面程序写进存储卡。请先打开 <b>相机照片工具</b>（camera-renamer.exe），它会自动在后台开启本地服务。</p>
+      <ol class="steps">
+        <li>双击 <b>camera-renamer.exe</b></li>
+        <li>插上相机存储卡，让程序识别到 <code>DCIM\100MEDIA</code></li>
+        <li>回到这里点「重新检测」</li>
+      </ol>
+      <button id="retry" class="btn">重新检测</button>
+      <p class="hint" id="offline-detail"></p>
+    </section>
+
+    <!-- 相机状态 -->
+    <section id="camCard" class="card hidden">
+      <div class="row">
+        <h2>相机</h2>
+        <button id="refreshCam" class="link">重新检测</button>
+      </div>
+      <div id="camInfo" class="cam"></div>
+    </section>
+
+    <!-- 选项 -->
+    <section id="optCard" class="card hidden">
+      <h2>导入设置</h2>
+
+      <label class="field">
+        <span>范围</span>
+        <select id="scope">
+          <option value="all" selected>全部幻灯片</option>
+          <option value="selected">仅选中的幻灯片</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>图片宽度</span>
+        <select id="width">
+          <option value="1920" selected>1920 px（推荐）</option>
+          <option value="1280">1280 px（省空间）</option>
+          <option value="2560">2560 px（更清晰）</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>卡上同名</span>
+        <select id="conflict">
+          <option value="0" selected>跳过（推荐）</option>
+          <option value="1">覆盖</option>
+        </select>
+      </label>
+
+      <p class="hint">编号接续卡里最后一张；原文件不动，只往卡里新增 JPG。</p>
+    </section>
+
+    <!-- 进度 -->
+    <section id="progressCard" class="card hidden">
+      <h2 id="progressTitle">正在导出…</h2>
+      <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+      <p class="hint" id="progressText">准备中…</p>
+    </section>
+
+    <!-- 结果 -->
+    <section id="resultCard" class="card hidden">
+      <h2 id="resultTitle">导入完成</h2>
+      <div id="resultBody" class="result"></div>
+      <button id="again" class="btn ghost">再导入一次</button>
+    </section>
+
+    <!-- 旧版 Office 的退路 -->
+    <section id="legacyCard" class="card hidden">
+      <h2 class="warn">当前 Office 版本不支持逐页导出图片</h2>
+      <p>需要 <b>Microsoft 365</b> 或 Office 2021 及以上（PowerPointApi 1.8）。</p>
+      <p>退路：在 <b>相机照片工具</b> 主界面用「PPT 导入」选择这个文件，由桌面程序调用本机 PowerPoint 导出。</p>
+      <p class="hint" id="legacyPath"></p>
+    </section>
+
+    <div class="spacer"></div>
+    <button id="import" class="btn primary hidden">开始导入</button>
+    <p class="foot">相机照片工具 v<span id="ver">–</span> · 本机 127.0.0.1</p>
+  </main>
+
+  <script src="taskpane.js"></script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+# PowerPoint 插件：安装、排错、接口
+
+插件让 PowerPoint 的「开始」选项卡多出一个按钮：**相机照片工具 → 导入到相机**。
+点它，当前幻灯片逐页导出成 JPG，接续相机已有编号写进存储卡。
+
+![面板](../docs/images/taskpane.png)
+
+---
+
+## 一、装之前先确认
+
+| 项目 | 要求 |
+| :-- | :-- |
+| Office | Microsoft 365，或 Office 2021 及以上（需要 PowerPointApi **1.8**，即 `slide.getImageAsBase64`） |
+| 系统 | Windows 10 / 11，桌面版 PowerPoint |
+| 程序 | `camera-renamer.exe` 正在运行（它会顺带开本地服务） |
+| 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
+
+老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「PPT 导入」页选文件，或 `ccr import-ppt`，
+由桌面程序调用本机 PowerPoint 的 COM 接口导出（再不行退到 LibreOffice + pdftoppm）。
+
+---
+
+## 二、安装
+
+1. 打开 `camera-renamer.exe` → 左侧「PPT 导入」。
+2. 确认顶部显示 **本地服务运行中**（`https://127.0.0.1:8766`）。
+3. 点 **安装插件到 PowerPoint**。
+
+这一步做了两件事，都只影响当前用户，**不需要管理员权限**：
+
+| 动作 | 位置 | 为什么 |
+| :-- | :-- | :-- |
+| 写插件清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | Office 启动时扫这个目录，看到清单就注册加载项 |
+| 信任本地证书 | 「当前用户 → 受信任的根证书颁发机构」 | 插件页面跑在 `https://127.0.0.1:8766`，自签名证书不信任就会被拦 |
+
+4. **完全退出 PowerPoint**（包括托盘图标里的后台进程），再打开任意演示文稿。
+5. 「开始」选项卡右侧出现名为 **相机照片工具** 的组，里面是 **导入到相机**。
+
+### 手动安装（自动安装失败时）
+
+```powershell
+# 1. 取清单（端口以实际为准）
+curl.exe -o camera-renamer-addin.xml https://127.0.0.1:8766/manifest.xml
+
+# 2. 放进侧载目录
+$dir = "$env:LOCALAPPDATA\Microsoft\Office\16.0\Wef"
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Copy-Item camera-renamer-addin.xml $dir
+
+# 3. 信任本地证书
+certutil -user -addstore Root "$env:USERPROFILE\.camera_renamer\cert.pem"
+
+# 4. 重启 PowerPoint
+```
+
+也可以直接点面板里的 **打开插件页面**，在浏览器里先看一遍：
+`https://127.0.0.1:8766/taskpane.html`（浏览器会警告证书，继续访问即可）。
+
+---
+
+## 三、用起来
+
+面板里三件事：
+
+- **相机**：显示 `E:\DCIM\100MEDIA`、已有多少张、下一张叫什么；溢出位数会标红。
+- **导入设置**：范围（全部 / 仅选中）、图片宽度（1280 / 1920 / 2560）、卡上同名时跳过还是覆盖。
+- **开始导入**：逐页进度，最后给出写入张数、首尾文件名、卡上新的「下一张」。
+
+规则固定为「接续相机编号」：前缀、位数、扩展名都沿用卡里最后一张，扩展名统一成 `.jpg` / `.jpeg`。
+想改前缀或起始号，请用主程序的「重命名」页 —— 那里能预览每一个新名字。
+
+---
+
+## 四、排错
+
+<details>
+<summary><b>面板显示「本地服务没有响应」</b></summary>
+
+`camera-renamer.exe` 没开，或 8766 端口被占。
+
+```powershell
+# 看端口
+netstat -ano | findstr 8766
+# 直接问服务
+curl.exe http://127.0.0.1:8765/api/health
+```
+
+程序「PPT 导入」页会写出具体错误；也可以在设置里换端口 → 保存并重启服务 → 重装一次清单。
+</details>
+
+<details>
+<summary><b>Office 里没有这个按钮</b></summary>
+
+按顺序排查：
+
+1. `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` 是否存在；
+2. 文件 → 选项 → 信任中心 → 信任中心设置 → **受信任的加载项目录**，确认这个目录已勾选；
+3. 文件 → 选项 → 加载项 → 管理「COM 加载项」/「Office 加载项」里是否被禁用；
+4. 彻底退出 Office（任务管理器里 `POWERPNT.EXE` 也要结束）后重开。
+
+还是不行就看日志：`%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\` 下通常会有加载失败的记录。
+</details>
+
+<details>
+<summary><b>按钮在，但点了没反应 / 白屏</b></summary>
+
+多半是证书没被信任 —— WebView2 会因为证书错误拒绝加载页面。
+重新点一次「安装插件到 PowerPoint」，或手动执行第 3 步的 `certutil`。装完必须重启 PowerPoint。
+</details>
+
+<details>
+<summary><b>提示「当前 Office 版本不支持逐页导出图片」</b></summary>
+
+缺少 PowerPointApi 1.8。升级到 Microsoft 365，或改用「PPT 导入 → 选择 pptx」（走本机 PowerPoint COM）。
+</details>
+
+<details>
+<summary><b>导入到一半失败了</b></summary>
+
+已经写进卡的那部分不回滚，原文件不受影响。重试时卡上已有的同名文件会被「跳过」，
+不会重复占用编号；也可以先把卡里那几张删掉再重来。
+</details>
+
+---
+
+## 五、接口（想自己接脚本的话）
+
+服务有两个监听：`https://127.0.0.1:8766`（插件页面 + API，同源）和 `http://127.0.0.1:8765`（同一套 API 的明文克隆）。
+全部 JSON，CORS 全开。
+
+| 方法 | 路径 | 作用 |
+| :-- | :-- | :-- |
+| GET | `/api/health` | 版本、识别到的相机数量 |
+| GET | `/api/cameras` | 相机列表：靶目录、前缀、位数、已有张数、下一张名字 |
+| POST | `/api/sessions` | 开一次导入会话。`{mode:"camera"\|"folder", dir, conflict:0\|1\|2, expected}` |
+| POST | `/api/sessions/{id}/slides` | 传一页：`{index:0, data:"<base64 PNG 或 JPEG>"}`，服务端转 JPG |
+| POST | `/api/sessions/{id}/commit` | 落盘，返回 `imported / skipped / failed / first / last` |
+| DELETE | `/api/sessions/{id}` | 丢弃会话，清理临时文件 |
+
+一个最小的例子（PowerShell）：
+
+```powershell
+$s = Invoke-RestMethod -Method Post http://127.0.0.1:8765/api/sessions `
+      -ContentType application/json -Body '{"mode":"camera","expected":1}'
+$b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("D:\slide1.png"))
+Invoke-RestMethod -Method Post "http://127.0.0.1:8765/api/sessions/$($s.session)/slides" `
+      -ContentType application/json -Body (@{index=0; data=$b64} | ConvertTo-Json)
+Invoke-RestMethod -Method Post "http://127.0.0.1:8765/api/sessions/$($s.session)/commit"
+```
+
+会话闲置一小时会自动清理，临时文件跟着删掉。
+
+---
+
+## 六、安全边界
+
+- 服务只监听 `127.0.0.1`，不对外网开放；别的机器连不上。
+- 会话是一次性的：提交或取消后临时文件立刻删除；没提交的一小时后自动清。
+- 只写不删：提交时按「跳过 / 覆盖」策略写入，从不删除卡里已有文件。
+- 插件申请的是 `ReadWriteDocument`（读幻灯片），写卡这件事全部由本地程序完成。
