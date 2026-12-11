@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use egui::{Align, Color32, Layout, RichText, Rounding};
 use egui_extras::{Column, TableBuilder};
 
-use ccr_core::camera::{drive_roots, scan_cameras};
+use ccr_core::camera::{drive_roots, scan_cameras, CameraInfo};
 use ccr_core::fsutil::human_size;
-use ccr_core::importer::collect_images;
-use ccr_core::naming::{add_paths, detect_from_filename, sort_items, SortKey};
+use ccr_core::importer::{collect_images, plan_names};
+use ccr_core::naming::{add_paths, detect_from_filename, sort_items, Rule, SortKey};
 use ccr_core::settings::{OutMode, Settings};
 
 use super::theme::*;
@@ -80,6 +80,19 @@ fn sort_combo(ui: &mut egui::Ui, id: &str, choice: &mut usize) {
         });
 }
 
+/// 导入相机时沿用卡里最后一张的前缀、位数和扩展名
+fn camera_rule(c: &CameraInfo) -> Rule {
+    Rule {
+        prefix: c.prefix.clone(),
+        start: c.next_num(),
+        end: 0,
+        zfill: true,
+        digits: c.digits,
+        fsuffix: String::new(),
+        forcext: c.ext.clone(),
+    }
+}
+
 fn pick_images() -> Vec<PathBuf> {
     rfd::FileDialog::new()
         .add_filter(
@@ -116,26 +129,201 @@ fn walk_files(dir: &std::path::Path) -> Vec<PathBuf> {
 }
 
 impl App {
+    /// 重命名的三个子页签：文件 / 规则 / 输出
+    fn rename_tabs(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for (p, label) in [
+                (Page::Files, "文件"),
+                (Page::Rules, "规则"),
+                (Page::Output, "输出"),
+            ] {
+                if top_nav(ui, label, self.page == p).clicked() {
+                    self.page = p;
+                }
+            }
+        });
+        ui.add_space(8.0);
+    }
+
     // ==================================================================
     // 主页
     // ==================================================================
     pub fn home_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(4.0);
+        if self.items.is_empty() {
+            let w = super::theme::card_width(ui);
+            egui::Frame::none()
+                .fill(Color32::from_rgb(0xF7, 0xFA, 0xFE))
+                .stroke(egui::Stroke::new(
+                    1.2_f32,
+                    Color32::from_rgb(0xC9, 0xD9, 0xF0),
+                ))
+                .rounding(Rounding::same(14.0))
+                .inner_margin(egui::Margin::symmetric(24.0, 34.0))
+                .show(ui, |ui| {
+                    ui.set_width(w - 48.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(RichText::new("把照片拖到这里").size(21.0).strong());
+                        ui.add_space(5.0);
+                        ui.label(dim("整个文件夹也行，会递归收集、按名称自然排序"));
+                        ui.add_space(18.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(276.0, 36.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                if primary(ui, "选择照片").clicked() {
+                                    let files = pick_images();
+                                    if !files.is_empty() {
+                                        self.add_files(files);
+                                    }
+                                }
+                                ui.add_space(8.0);
+                                if secondary(ui, "选择文件夹").clicked() {
+                                    if let Some(dir) = pick_folder() {
+                                        self.add_files(walk_files(&dir));
+                                    }
+                                }
+                            },
+                        );
+                    });
+                });
+            ui.add_space(6.0);
+            ui.label(caption(
+                "也可以在资源管理器里把文件夹拖到 camera-renamer.exe 图标上，双击即导入",
+            ));
+            ui.add_space(12.0);
+            self.camera_card(ui);
+        } else {
+            self.picked_card(ui);
+            ui.add_space(10.0);
+            self.camera_card(ui);
+            ui.add_space(12.0);
+            self.import_bar(ui);
+        }
+    }
+
+    /// 已选照片：数量、前几行新旧名字、添加 / 清空
+    fn picked_card(&mut self, ui: &mut egui::Ui) {
+        let names = self
+            .cameras
+            .first()
+            .map(|c| plan_names(&self.items, &camera_rule(c)));
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(section(format!("已选 {} 张照片", self.items.len())));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if link(ui, "清空").clicked() {
+                        self.items.clear();
+                        self.selected = None;
+                        self.recompute();
+                    }
+                    ui.add_space(8.0);
+                    if link(ui, "添加文件夹").clicked() {
+                        if let Some(dir) = pick_folder() {
+                            self.add_files(walk_files(&dir));
+                        }
+                    }
+                    ui.add_space(8.0);
+                    if link(ui, "添加照片").clicked() {
+                        let files = pick_images();
+                        if !files.is_empty() {
+                            self.add_files(files);
+                        }
+                    }
+                });
+            });
+            ui.add_space(6.0);
+
+            let shown = self.items.len().min(5);
+            egui::Grid::new("home_preview")
+                .num_columns(3)
+                .spacing([14.0, 5.0])
+                .show(ui, |ui| {
+                    for i in 0..shown {
+                        ui.label(RichText::new(self.items[i].name()).size(12.5).color(DIM));
+                        ui.label(RichText::new("→").size(12.0).color(FAINT));
+                        let n = names
+                            .as_ref()
+                            .and_then(|v| v.get(i).cloned())
+                            .unwrap_or_else(|| "（未识别到相机）".into());
+                        ui.label(RichText::new(n).size(12.5).color(ACCENT));
+                        ui.end_row();
+                    }
+                });
+            if self.items.len() > shown {
+                ui.label(caption(format!("还有 {} 张…", self.items.len() - shown)));
+            }
+            if let (Some(v), Some(c)) = (&names, self.cameras.first()) {
+                if let (Some(a), Some(b)) = (v.first(), v.last()) {
+                    ui.add_space(4.0);
+                    ui.label(caption(format!("将写成 {} – {} · 共 {} 个", a, b, v.len())));
+                    if c.overflow() {
+                        ui.label(
+                            RichText::new("编号会超过相机位数，建议换一个 10x 目录")
+                                .size(11.5)
+                                .color(DANGER),
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    /// 大按钮：导入到相机 / 没有相机时提示
+    fn import_bar(&mut self, ui: &mut egui::Ui) {
+        let has_cam = self.cameras.first().is_some();
+        let can = has_cam && !self.items.is_empty() && !self.busy;
+        let (fill, fg) = if can {
+            (ACCENT, Color32::WHITE)
+        } else {
+            (Color32::from_rgb(0xE6, 0xE6, 0xE6), FAINT)
+        };
+        let w = ui.available_width().min(420.0);
+        let label = if has_cam {
+            format!("导入到相机（{} 张）", self.items.len())
+        } else {
+            "先插卡或连相机".to_string()
+        };
+        if ui
+            .add_sized(
+                [w, 42.0],
+                egui::Button::new(RichText::new(label).size(15.0).color(fg))
+                    .fill(fill)
+                    .rounding(Rounding::same(9.0)),
+            )
+            .clicked()
+            && can
+        {
+            self.prepare_home_import();
+        }
+        if !has_cam {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("卡里要有 DCIM\\100MEDIA 这类目录；空卡先用相机拍两张")
+                    .size(11.5)
+                    .color(WARN),
+            );
+        }
+    }
+
+    // ==================================================================
+    // 更多功能
+    // ==================================================================
+    pub fn more_page(&mut self, ui: &mut egui::Ui) {
         let mut go: Option<Page> = None;
         ui.columns(2, |cols| {
             if card_action(
                 &mut cols[0],
-                "批量重命名",
-                "给文件加前缀和编号，可直接导入相机。\n例如 DSC001.jpg、DSC002.jpg",
-                "进入重命名",
+                "重命名到目录",
+                "按自己的规则改好名字，复制到新目录或原地改名。\n也可以直接写进相机。",
+                "打开重命名",
             ) {
                 go = Some(Page::Files);
             }
             if card_action(
                 &mut cols[1],
                 "批量替换内容",
-                "保留旧文件名，用新文件内容覆盖。\n例如把 a.jpg 的内容换成新拍的那张",
-                "进入替换",
+                "保留旧文件名，只把内容换成新文件。\n左右两栏各自排序后一一对应。",
+                "打开替换",
             ) {
                 go = Some(Page::Replace);
             }
@@ -146,33 +334,38 @@ impl App {
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            ui.label(section("一键导入"));
-            ui.label(dim(
-                "把装照片的整个文件夹拖到 camera-renamer.exe 图标上松手，程序会自己读卡、排序、接编号，只弹一个确认框。",
-            ));
-            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                if secondary(ui, "添加照片").clicked() {
-                    let files = pick_images();
-                    if !files.is_empty() {
-                        self.add_files(files);
-                        self.page = Page::Files;
+                ui.vertical(|ui| {
+                    ui.label(section("PPT 文件"));
+                    ui.label(dim(
+                        "选一个 pptx，调用本机 PowerPoint 导成 JPG，再接续相机编号写卡。",
+                    ));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if secondary(ui, "打开").clicked() {
+                        self.page = Page::Ppt;
                     }
-                }
-                if secondary(ui, "添加文件夹").clicked() {
-                    if let Some(dir) = pick_folder() {
-                        self.add_files(walk_files(&dir));
-                        self.page = Page::Files;
-                    }
-                }
-                if secondary(ui, "导入 PPT").clicked() {
-                    self.page = Page::Ppt;
-                }
+                });
             });
         });
 
         ui.add_space(10.0);
-        self.camera_card(ui);
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(section("PowerPoint 插件"));
+                    ui.label(dim(
+                        "在 PowerPoint 里点「导入到相机」直接写卡。安装和修复都在设置里。",
+                    ));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if secondary(ui, "去设置").clicked() {
+                        self.settings_tab = 1;
+                        self.page = Page::Settings;
+                    }
+                });
+            });
+        });
     }
 
     pub fn camera_card(&mut self, ui: &mut egui::Ui) {
@@ -238,6 +431,7 @@ impl App {
     // 重命名 · 文件
     // ==================================================================
     pub fn files_page(&mut self, ui: &mut egui::Ui) {
+        self.rename_tabs(ui);
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 if secondary(ui, "添加文件").clicked() {
@@ -353,6 +547,7 @@ impl App {
     // 重命名 · 规则
     // ==================================================================
     pub fn rules_page(&mut self, ui: &mut egui::Ui) {
+        self.rename_tabs(ui);
         let mut changed = false;
         card(ui, |ui| {
             ui.label(section("命名格式"));
@@ -517,6 +712,7 @@ impl App {
     // 重命名 · 输出
     // ==================================================================
     pub fn output_page(&mut self, ui: &mut egui::Ui) {
+        self.rename_tabs(ui);
         let mut mode = self.out.mode();
         card(ui, |ui| {
             ui.label(section("输出位置"));
@@ -887,79 +1083,20 @@ impl App {
     // ==================================================================
     pub fn ppt_page(&mut self, ui: &mut egui::Ui) {
         card(ui, |ui| {
-            ui.label(section("在 PowerPoint 里直接导入"));
-            ui.add_space(4.0);
-            ui.label(body(
-                "装好插件后，PowerPoint 的「开始」选项卡里会多出一个「相机照片工具 → 导入到相机」按钮。\
-                 点它，当前幻灯片会逐页导出成 JPG，接续相机编号写进存储卡。",
-            ));
-            ui.add_space(8.0);
-
-            let daemon = self.daemon.clone();
-            match &daemon {
-                Some(d) if d.ok() => {
-                    ui.horizontal(|ui| {
-                        status_dot(ui, OK, "本地服务运行中");
-                        if let Some(p) = d.https_port {
-                            pill(
-                                ui,
-                                &format!("https://127.0.0.1:{p}"),
-                                DIM,
-                                Color32::from_gray(240),
-                            );
-                        }
-                    });
-                    ui.add_space(4.0);
-                    if let Some(p) = d.https_port {
-                        ui.label(dim(format!(
-                            "插件页面：https://127.0.0.1:{p}/taskpane.html　·　插件清单：https://127.0.0.1:{p}/manifest.xml"
-                        )));
-                    }
-                }
-                Some(d) => {
-                    ui.horizontal(|ui| {
-                        status_dot(ui, DANGER, "本地服务没起来");
-                    });
-                    for e in &d.errors {
-                        ui.label(RichText::new(format!("· {e}")).size(11.5).color(DANGER));
-                    }
-                }
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(dim("正在启动本地服务…"));
-                    });
-                }
-            }
-
-            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                let can_open = daemon.as_ref().and_then(|d| d.addin_url()).is_some();
-                if ui
-                    .add_enabled(
-                        can_open,
-                        egui::Button::new("打开插件页面").min_size(egui::vec2(110.0, 30.0)),
-                    )
-                    .clicked()
-                {
-                    if let Some(url) = daemon.as_ref().and_then(|d| d.addin_url()) {
-                        let _ = super::open_url(&url);
+                ui.vertical(|ui| {
+                    ui.label(section("在 PowerPoint 里直接导入"));
+                    ui.label(dim(
+                        "插件安装、服务状态、证书都在「设置 → PowerPoint 插件」里。",
+                    ));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if secondary(ui, "打开插件设置").clicked() {
+                        self.settings_tab = 1;
+                        self.page = Page::Settings;
                     }
-                }
-                if secondary(ui, "安装插件到 PowerPoint").clicked() {
-                    self.install_addin();
-                }
-                if secondary(ui, "重启本地服务").clicked() {
-                    self.settings.addin.enabled = true;
-                    self.daemon = None;
-                    self.start_daemon();
-                }
+                });
             });
-
-            if let Some(note) = &self.addin_note {
-                ui.add_space(6.0);
-                ui.label(RichText::new(note).size(12.0).color(DIM));
-            }
         });
 
         ui.add_space(10.0);
@@ -1041,31 +1178,24 @@ impl App {
     // 设置
     // ==================================================================
     pub fn settings_page(&mut self, ui: &mut egui::Ui) {
-        card(ui, |ui| {
-            ui.label(section("关于"));
-            ui.add_space(4.0);
-            ui.label(body(format!(
-                "{} v{}",
-                ccr_core::APP_NAME,
-                ccr_core::APP_VERSION
-            )));
-            ui.label(dim(
-                "相机照片批量重命名 + 批量替换 + 直接导入相机 · Rust / egui 重写版",
-            ));
-            ui.label(dim(
-                "插件：PowerPoint 开始选项卡 → 相机照片工具 → 导入到相机",
-            ));
-            ui.label(dim("字体：OPPO Sans（免费商用）"));
-            ui.label(dim("作者：yelina123"));
-            ui.add_space(4.0);
-            if link(ui, "GitHub 仓库").clicked() {
-                let _ = super::open_url(ccr_core::GITHUB_URL);
+        ui.horizontal(|ui| {
+            for (i, label) in ["常规", "PowerPoint 插件", "关于"].iter().enumerate() {
+                if top_nav(ui, label, self.settings_tab == i).clicked() {
+                    self.settings_tab = i;
+                }
             }
         });
+        ui.add_space(8.0);
+        match self.settings_tab {
+            1 => self.settings_addin(ui),
+            2 => self.settings_about(ui),
+            _ => self.settings_general(ui),
+        }
+    }
 
-        ui.add_space(10.0);
+    fn settings_general(&mut self, ui: &mut egui::Ui) {
         card(ui, |ui| {
-            ui.label(section("数据管理"));
+            ui.label(section("数据"));
             ui.label(dim(
                 "前缀、后缀、起始号、输出目录、备份开关、窗口大小都会自动保存到用户目录，下次打开自动恢复。",
             ));
@@ -1095,38 +1225,6 @@ impl App {
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            ui.label(section("PPT 插件服务"));
-            ui.label(dim(
-                "插件与主程序通过 127.0.0.1 上的本地服务通信；端口可以改，改完要重启服务并重装一次插件清单。",
-            ));
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(body("HTTPS 端口"));
-                ui.add(
-                    egui::DragValue::new(&mut self.settings.addin.https_port).range(1024..=65535),
-                );
-                ui.add_space(12.0);
-                ui.label(body("HTTP 端口"));
-                ui.add(
-                    egui::DragValue::new(&mut self.settings.addin.http_port).range(1024..=65535),
-                );
-                ui.add_space(12.0);
-                ui.checkbox(&mut self.settings.addin.enabled, "启动时自动开服务");
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if secondary(ui, "保存并重启服务").clicked() {
-                    self.split_settings();
-                    let _ = self.settings.save();
-                    self.daemon = None;
-                    self.start_daemon();
-                    self.toast("服务已重启，端口变更后请重装插件清单", false);
-                }
-            });
-        });
-
-        ui.add_space(10.0);
-        card(ui, |ui| {
             ui.label(section("扫描范围"));
             ui.label(dim("当前平台会扫描这些根目录找 DCIM："));
             let roots = drive_roots(None);
@@ -1140,6 +1238,135 @@ impl App {
             ui.add_space(4.0);
             let n = scan_cameras(None).len();
             ui.label(caption(format!("识别到 {n} 个相机媒体目录")));
+        });
+    }
+
+    fn settings_addin(&mut self, ui: &mut egui::Ui) {
+        let daemon = self.daemon.clone();
+        card(ui, |ui| {
+            ui.label(section("本地服务"));
+            ui.add_space(4.0);
+            match &daemon {
+                Some(d) if d.ok() => {
+                    ui.horizontal(|ui| {
+                        status_dot(ui, OK, "运行中");
+                        if let Some(p) = d.https_port {
+                            pill(
+                                ui,
+                                &format!("https://127.0.0.1:{p}"),
+                                DIM,
+                                Color32::from_gray(240),
+                            );
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.label(dim(
+                        "PowerPoint 面板通过这个地址把幻灯片交给本程序；证书只装在当前用户。",
+                    ));
+                    ui.add_space(6.0);
+                    if link(ui, "在浏览器里打开面板自检").clicked() {
+                        if let Some(url) = d.addin_url() {
+                            let _ = super::open_url(&url);
+                        }
+                    }
+                }
+                Some(d) => {
+                    ui.horizontal(|ui| {
+                        status_dot(ui, DANGER, "没起来");
+                    });
+                    for e in &d.errors {
+                        ui.label(RichText::new(format!("· {e}")).size(11.5).color(DANGER));
+                    }
+                }
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(dim("正在启动…"));
+                    });
+                }
+            }
+
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "安装插件到 PowerPoint").clicked() {
+                    self.install_addin();
+                }
+                if secondary(ui, "重启本地服务").clicked() {
+                    self.settings.addin.enabled = true;
+                    self.daemon = None;
+                    self.start_daemon();
+                }
+            });
+            if let Some(note) = &self.addin_note {
+                ui.add_space(6.0);
+                ui.label(RichText::new(note).size(12.0).color(DIM));
+            }
+        });
+
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            ui.label(section("端口与启动"));
+            ui.label(dim(
+                "改完端口要重启服务，并重新安装一次插件清单；勾选后每次打开程序都会自动开服务。",
+            ));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(body("HTTPS"));
+                ui.add(
+                    egui::DragValue::new(&mut self.settings.addin.https_port).range(1024..=65535),
+                );
+                ui.add_space(12.0);
+                ui.label(body("HTTP"));
+                ui.add(
+                    egui::DragValue::new(&mut self.settings.addin.http_port).range(1024..=65535),
+                );
+                ui.add_space(12.0);
+                ui.checkbox(&mut self.settings.addin.enabled, "启动时自动开服务");
+            });
+            ui.add_space(6.0);
+            if secondary(ui, "保存并重启服务").clicked() {
+                self.split_settings();
+                let _ = self.settings.save();
+                self.daemon = None;
+                self.start_daemon();
+                self.toast("服务已重启，端口变更后请重装插件清单", false);
+            }
+        });
+
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            ui.label(section("怎么用"));
+            ui.add_space(4.0);
+            for step in [
+                "1. 点上面的「安装插件到 PowerPoint」：清单进 Office 侧载目录，证书进当前用户信任区，并注册 ccr:// 协议。",
+                "2. 完全退出 PowerPoint，再重新打开一份演示文稿。",
+                "3. 「开始」选项卡右侧出现「相机照片工具 → 导入到相机」。",
+                "4. 程序没开也没关系：点「开始导入」会自动把它拉起来，等本地服务就绪后继续。",
+            ] {
+                ui.label(dim(step));
+                ui.add_space(3.0);
+            }
+        });
+    }
+
+    fn settings_about(&mut self, ui: &mut egui::Ui) {
+        card(ui, |ui| {
+            ui.label(section("关于"));
+            ui.add_space(4.0);
+            ui.label(body(format!(
+                "{} v{}",
+                ccr_core::APP_NAME,
+                ccr_core::APP_VERSION
+            )));
+            ui.label(dim(
+                "相机照片批量重命名 + 批量替换 + 直接导入相机 · Rust / egui 重写版",
+            ));
+            ui.label(dim("字体：OPPO Sans（免费商用）"));
+            ui.label(dim("作者：yelina123"));
+            ui.add_space(4.0);
+            if link(ui, "GitHub 仓库").clicked() {
+                let _ = super::open_url(ccr_core::GITHUB_URL);
+            }
         });
     }
 

@@ -52,6 +52,21 @@ jobs:
             Write-Host ("{0}: {1:N1} MB" -f $exe, $mb)
           }
 
+      - name: 验证拖拽启动参数
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "拖拽 测试\照片"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Set-Content -Path (Join-Path $dir "a.jpg") -Value "x"
+          $expected = (Resolve-Path $dir).Path
+          $env:CCR_PROBE_OUT = Join-Path $env:RUNNER_TEMP "probe.json"
+          & .\target\release\camera-renamer.exe $expected
+          if (-not (Test-Path $env:CCR_PROBE_OUT)) { throw "程序没有写出解析结果" }
+          $j = Get-Content $env:CCR_PROBE_OUT -Raw | ConvertFrom-Json
+          Write-Host ("识别到: " + ($j.paths -join ", "))
+          if ($j.paths.Count -ne 1) { throw "应识别 1 个路径，实际 $($j.paths.Count)" }
+          if ($j.paths[0] -ne $expected) { throw "路径不一致：$($j.paths[0])" }
+
       - name: 打包
         shell: pwsh
         run: |

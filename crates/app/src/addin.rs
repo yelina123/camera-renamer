@@ -69,8 +69,56 @@ pub fn install(port: u16, cert: Option<&std::path::Path>) -> Result<String, Stri
         notes.push("没有找到证书文件，跳过信任步骤".into());
     }
 
+    match register_protocol() {
+        Ok(()) => notes.push("已注册 ccr:// 协议：面板可以在程序没开时把它拉起来".into()),
+        Err(e) => notes.push(format!(
+            "ccr:// 协议没注册成功（{e}），面板将只能提示手动启动"
+        )),
+    }
+
     notes.push("完全退出 PowerPoint 再打开，开始选项卡会出现「相机照片工具」".into());
     Ok(notes.join("\n"))
+}
+
+/// 注册 `ccr://` 协议：PowerPoint 面板在服务没起来时可以拉起本程序
+#[cfg(windows)]
+pub fn register_protocol() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let exe = std::env::current_exe().map_err(|e| format!("找不到程序路径：{e}"))?;
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    let key = "HKCU\\Software\\Classes\\ccr";
+
+    let run = |args: &[&str]| -> Result<(), String> {
+        let out = std::process::Command::new("reg")
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("调用 reg 失败：{e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    };
+
+    run(&["add", key, "/ve", "/d", "URL:ccr", "/f"])?;
+    run(&["add", key, "/v", "URL Protocol", "/d", "", "/f"])?;
+    run(&[
+        "add",
+        &format!("{key}\\shell\\open\\command"),
+        "/ve",
+        "/d",
+        &command,
+        "/f",
+    ])?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn register_protocol() -> Result<(), String> {
+    Err("只有 Windows 需要注册 ccr:// 协议".into())
 }
 
 #[cfg(not(windows))]

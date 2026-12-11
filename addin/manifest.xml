@@ -16,11 +16,12 @@
   <DefaultLocale>zh-CN</DefaultLocale>
   <DisplayName DefaultValue="相机照片工具"/>
   <Description DefaultValue="在 PowerPoint 里一键把幻灯片导入相机存储卡：自动接续相机编号、转 JPG、写卡。"/>
-  <IconUrl DefaultValue="https://127.0.0.1:__PORT__/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://127.0.0.1:__PORT__/assets/icon-80.png"/>
+  <IconUrl DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-80.png"/>
   <SupportUrl DefaultValue="https://github.com/yelina123/camera-renamer"/>
 
   <AppDomains>
+    <AppDomain>https://yelina123.github.io</AppDomain>
     <AppDomain>https://127.0.0.1:__PORT__</AppDomain>
     <AppDomain>https://localhost:__PORT__</AppDomain>
   </AppDomains>
@@ -30,7 +31,7 @@
   </Hosts>
 
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://127.0.0.1:__PORT__/taskpane.html"/>
+    <SourceLocation DefaultValue="https://yelina123.github.io/camera-renamer/addin/taskpane.html?port=__PORT__"/>
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
@@ -74,12 +75,12 @@
 
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16" DefaultValue="https://127.0.0.1:__PORT__/assets/icon-32.png"/>
-        <bt:Image id="Icon.32" DefaultValue="https://127.0.0.1:__PORT__/assets/icon-32.png"/>
-        <bt:Image id="Icon.80" DefaultValue="https://127.0.0.1:__PORT__/assets/icon-80.png"/>
+        <bt:Image id="Icon.16" DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-32.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Taskpane.Url" DefaultValue="https://127.0.0.1:__PORT__/taskpane.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://yelina123.github.io/camera-renamer/addin/taskpane.html?port=__PORT__"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="CameraRenamer.GroupLabel" DefaultValue="相机照片工具"/>

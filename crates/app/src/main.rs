@@ -1,15 +1,20 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 //! GUI 入口：双击打开界面；把文件 / 文件夹拖到 exe 图标上则直接走「一键导入」。
+//!
+//! 拖拽启动时 Windows 会把路径作为参数传进来。这里用 `args_os` 逐个校验，
+//! 并把解析结果写到 `%TEMP%\camera-renamer-args.log`，出问题时可以直接看日志。
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
 
-    // 拖拽启动时 Windows 会把路径当参数传进来；只认真实存在的路径
+    // 拖拽 / 快捷方式可能带引号或尾随反斜杠，统一交给 PathBuf 判断
     let mut paths: Vec<PathBuf> = Vec::new();
-    for a in &args {
-        if a.starts_with('-') {
+    for a in &raw {
+        let s = a.to_string_lossy();
+        if s.starts_with('-') {
             continue;
         }
         let p = PathBuf::from(a);
@@ -17,12 +22,33 @@ fn main() {
             paths.push(p);
         }
     }
+
+    // 排错用：记录一次启动时收到的参数
+    if !raw.is_empty() {
+        let log = std::env::temp_dir().join("camera-renamer-args.log");
+        let _ = std::fs::write(
+            &log,
+            format!("原始参数: {raw:?}\n识别到的路径: {paths:?}\n"),
+        );
+    }
+
+    // CI / 排错用：只解析参数并写到指定文件，然后直接退出（不开窗口）
+    if let Some(out) = std::env::var_os("CCR_PROBE_OUT") {
+        let body = format!(
+            "{{\"raw\":{},\"paths\":{}}}",
+            json_array(&raw),
+            json_paths(&paths)
+        );
+        let _ = std::fs::write(PathBuf::from(out), body);
+        return;
+    }
+
     let preload = if paths.is_empty() { None } else { Some(paths) };
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1040.0, 720.0])
-            .with_min_inner_size([820.0, 560.0])
+            .with_inner_size([960.0, 680.0])
+            .with_min_inner_size([760.0, 520.0])
             .with_title(format!("{} v{}", ccr_core::APP_NAME, ccr_core::APP_VERSION)),
         ..Default::default()
     };
@@ -37,4 +63,26 @@ fn main() {
         let log = std::env::temp_dir().join("camera-renamer-crash.log");
         let _ = std::fs::write(&log, format!("启动失败：{e}\n"));
     }
+}
+
+fn json_array(items: &[OsString]) -> String {
+    let list: Vec<String> = items
+        .iter()
+        .map(|s| format!("\"{}\"", escape_json(&s.to_string_lossy())))
+        .collect();
+    format!("[{}]", list.join(","))
+}
+
+fn json_paths(items: &[PathBuf]) -> String {
+    let list: Vec<String> = items
+        .iter()
+        .map(|p| format!("\"{}\"", escape_json(&p.to_string_lossy())))
+        .collect();
+    format!("[{}]", list.join(","))
+}
+
+fn escape_json(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }

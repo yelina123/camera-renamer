@@ -3,8 +3,6 @@
 插件让 PowerPoint 的「开始」选项卡多出一个按钮：**相机照片工具 → 导入到相机**。
 点它，当前幻灯片逐页导出成 JPG，接续相机已有编号写进存储卡。
 
-![面板](../docs/images/taskpane.png)
-
 ---
 
 ## 一、装之前先确认
@@ -13,7 +11,7 @@
 | :-- | :-- |
 | Office | Microsoft 365，或 Office 2021 及以上（需要 PowerPointApi **1.8**，即 `slide.getImageAsBase64`） |
 | 系统 | Windows 10 / 11，桌面版 PowerPoint |
-| 程序 | `camera-renamer.exe` 正在运行（它会顺带开本地服务） |
+| 程序 | 装过 `camera-renamer.exe` 并点过一次「安装插件」（它会注册 `ccr://`，面板可自动拉起） |
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
 老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「PPT 导入」页选文件，或 `ccr import-ppt`，
@@ -23,16 +21,17 @@
 
 ## 二、安装
 
-1. 打开 `camera-renamer.exe` → 左侧「PPT 导入」。
-2. 确认顶部显示 **本地服务运行中**（`https://127.0.0.1:8766`）。
+1. 打开 `camera-renamer.exe` → 右上角「设置」→「PowerPoint 插件」。
+2. 确认 **本地服务** 显示「运行中」（`https://127.0.0.1:8766`）。
 3. 点 **安装插件到 PowerPoint**。
 
-这一步做了两件事，都只影响当前用户，**不需要管理员权限**：
+这一步做了三件事，都只影响当前用户，**不需要管理员权限**：
 
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
 | 写插件清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | Office 启动时扫这个目录，看到清单就注册加载项 |
 | 信任本地证书 | 「当前用户 → 受信任的根证书颁发机构」 | 插件页面跑在 `https://127.0.0.1:8766`，自签名证书不信任就会被拦 |
+| 注册 `ccr://` 协议 | `HKCU\Software\Classes\ccr` | 程序没开时，面板点「开始导入」可以用它把程序拉起来 |
 
 4. **完全退出 PowerPoint**（包括托盘图标里的后台进程），再打开任意演示文稿。
 5. 「开始」选项卡右侧出现名为 **相机照片工具** 的组，里面是 **导入到相机**。
@@ -78,6 +77,8 @@ certutil -user -addstore Root "$env:USERPROFILE\.camera_renamer\cert.pem"
 <summary><b>面板显示「本地服务没有响应」</b></summary>
 
 `camera-renamer.exe` 没开，或 8766 端口被占。
+
+正常情况下不用管：面板会尝试用 `ccr://` 自动拉起程序，并轮询等待 30 秒。如果系统弹窗询问是否打开，选「打开」。
 
 ```powershell
 # 看端口

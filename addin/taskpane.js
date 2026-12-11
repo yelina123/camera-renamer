@@ -6,7 +6,11 @@
 (function () {
   "use strict";
 
-  var API = ""; // 页面与 API 同源，用相对路径即可
+  // 页面从 GitHub Pages 加载时，API 在 127.0.0.1 的本地服务上；
+  // 直接在本地服务里打开（调试）时保持同源相对路径。
+  var localPage = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  var portParam = new URLSearchParams(location.search).get("port") || "8766";
+  var API = localPage ? "" : "https://127.0.0.1:" + portParam;
   var state = { camera: null, total: 0, busy: false, supportsExport: false };
 
   function $(id) { return document.getElementById(id); }
@@ -48,7 +52,15 @@
 
   async function init() {
     var ok = await checkHealth();
-    if (!ok) return;
+    if (!ok) {
+      // PowerPoint 里：尝试用 ccr:// 把桌面程序拉起来，然后等它就绪
+      if (inOffice()) launchApp();
+      return;
+    }
+    await afterOnline();
+  }
+
+  async function afterOnline() {
     state.supportsExport = supportsImageExport();
     if (!inOffice()) {
       // 浏览器预览：不导出，但把界面完整画出来
@@ -69,6 +81,36 @@
     await loadCamera();
     show("optCard", true);
     show("import", true);
+  }
+
+  var launchTried = false;
+  function launchApp() {
+    if (launchTried) { waitForService(); return; }
+    launchTried = true;
+    var frame = document.createElement("iframe");
+    frame.style.display = "none";
+    frame.src = "ccr://start";
+    document.body.appendChild(frame);
+    setTimeout(function () {
+      if (frame.parentNode) frame.parentNode.removeChild(frame);
+    }, 2500);
+    waitForService();
+  }
+
+  async function waitForService() {
+    $("offline-detail").textContent = "正在启动相机照片工具，连上后会自动继续…";
+    for (var i = 0; i < 30; i++) {
+      await new Promise(function (r) { setTimeout(r, 1000); });
+      if (await checkHealth()) {
+        $("offline-detail").textContent = "";
+        await afterOnline();
+        return;
+      }
+      $("offline-detail").textContent =
+        "正在启动相机照片工具… " + (i + 1) + "s（首次启动约 2–5 秒）";
+    }
+    $("offline-detail").textContent =
+      "还没连上。请手动双击 camera-renamer.exe，然后点「重新检测」。";
   }
 
   async function checkHealth() {
@@ -280,16 +322,10 @@
   // 事件
   // ------------------------------------------------------------------
   function bind() {
+    $("launch").addEventListener("click", function () { launchApp(); });
     $("retry").addEventListener("click", async function () {
       if (await checkHealth()) {
-        state.supportsExport = supportsImageExport();
-        if (state.supportsExport) {
-          show("optCard", true);
-          show("import", true);
-          await loadCamera();
-        } else {
-          show("legacyCard", true);
-        }
+        await afterOnline();
       }
     });
     $("refreshCam").addEventListener("click", loadCamera);

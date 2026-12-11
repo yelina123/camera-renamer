@@ -23,13 +23,14 @@
     <!-- 本地服务没起来 -->
     <section id="offline" class="card hidden">
       <h2 class="err">本地服务没有响应</h2>
-      <p>幻灯片要通过桌面程序写进存储卡。请先打开 <b>相机照片工具</b>（camera-renamer.exe），它会自动在后台开启本地服务。</p>
+      <p>幻灯片要通过桌面程序写进存储卡。程序没开也没关系，点下面的按钮会把它拉起来。</p>
       <ol class="steps">
-        <li>双击 <b>camera-renamer.exe</b></li>
-        <li>插上相机存储卡，让程序识别到 <code>DCIM\100MEDIA</code></li>
-        <li>回到这里点「重新检测」</li>
+        <li>点「启动相机照片工具」，系统询问时选「打开」</li>
+        <li>程序启动后会自动开本地服务，这里会自己连上</li>
+        <li>如果没反应，手动双击 <b>camera-renamer.exe</b> 再点「重新检测」</li>
       </ol>
-      <button id="retry" class="btn">重新检测</button>
+      <button id="launch" class="btn">启动相机照片工具</button>
+      <button id="retry" class="btn ghost">重新检测</button>
       <p class="hint" id="offline-detail"></p>
     </section>
 

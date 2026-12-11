@@ -17,7 +17,6 @@ pub const ACCENT_WEAK: Color32 = Color32::from_rgb(0xE8, 0xF1, 0xFB);
 pub const DANGER: Color32 = Color32::from_rgb(0xC4, 0x2B, 0x1C);
 pub const OK: Color32 = Color32::from_rgb(0x0F, 0x7B, 0x3F);
 pub const WARN: Color32 = Color32::from_rgb(0x9A, 0x5B, 0x00);
-pub const NAV_BG: Color32 = Color32::from_rgb(0xFA, 0xFA, 0xFA);
 
 /// 内嵌 OPPO Sans（免费商用），不依赖系统里有没有中文字体
 const FONT: &[u8] = include_bytes!("../../../../assets/fonts/OPPOSans-Regular.ttf");
@@ -137,37 +136,21 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
     ui.add(btn)
 }
 
-/// 左侧导航项
-pub fn nav_item(ui: &mut Ui, label: &str, selected: bool) -> Response {
-    let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 38.0), egui::Sense::click());
-    let hovered = resp.hovered();
-
-    if selected {
-        ui.painter()
-            .rect_filled(rect, Rounding::same(8.0), ACCENT_WEAK);
-        let bar = egui::Rect::from_min_size(
-            rect.left_top() + egui::vec2(0.0, 10.0),
-            egui::vec2(3.0, 18.0),
-        );
-        ui.painter().rect_filled(bar, Rounding::same(2.0), ACCENT);
-    } else if hovered {
-        ui.painter().rect_filled(
-            rect,
-            Rounding::same(8.0),
-            Color32::from_rgb(0xEE, 0xEE, 0xEE),
-        );
-    }
-
-    let color = if selected { ACCENT } else { TEXT };
-    ui.painter().text(
-        rect.left_center() + egui::vec2(18.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(14.0),
-        color,
-    );
-    resp
+/// 顶栏导航项：选中时浅蓝底 + 蓝字
+pub fn top_nav(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let btn = egui::Button::new(RichText::new(label).size(12.5).color(if selected {
+        ACCENT
+    } else {
+        DIM
+    }))
+    .fill(if selected {
+        ACCENT_WEAK
+    } else {
+        Color32::TRANSPARENT
+    })
+    .stroke(egui::Stroke::NONE)
+    .min_size(egui::vec2(0.0, 28.0));
+    ui.add(btn)
 }
 
 /// 圆点 + 文字的状态行

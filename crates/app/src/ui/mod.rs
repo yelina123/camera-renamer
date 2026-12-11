@@ -19,6 +19,7 @@ use theme::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Home,
+    More,
     Files,
     Rules,
     Output,
@@ -30,7 +31,8 @@ pub enum Page {
 impl Page {
     fn nav(self) -> &'static str {
         match self {
-            Page::Home => "主页",
+            Page::Home => "导入照片",
+            Page::More => "更多功能",
             Page::Files => "重命名 · 文件",
             Page::Rules => "重命名 · 规则",
             Page::Output => "重命名 · 输出",
@@ -42,7 +44,8 @@ impl Page {
 
     fn subtitle(self) -> &'static str {
         match self {
-            Page::Home => "把照片导进相机，不该是一件手工活",
+            Page::Home => "拖进来，确认编号，写进相机",
+            Page::More => "重命名到目录、原地改名、批量替换、PPT 导图",
             Page::Files => "拖文件或文件夹进来，自动排序、实时预览新名字",
             Page::Rules => "前缀、起止号、补零位数、固定后缀、强制扩展名",
             Page::Output => "复制到新目录 / 原地重命名 / 直接写进相机",
@@ -126,6 +129,7 @@ pub struct App {
     pub ppt_path: Option<PathBuf>,
     pub ppt_engine: Option<String>,
     pub addin_note: Option<String>,
+    pub settings_tab: usize,
 
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
@@ -166,14 +170,25 @@ impl App {
             ppt_path: None,
             ppt_engine: None,
             addin_note: None,
+            settings_tab: 0,
             tx,
             rx,
             ctx: cc.egui_ctx.clone(),
         };
 
+        #[cfg(windows)]
+        if app.settings.addin.enabled {
+            let _ = crate::addin::register_protocol();
+        }
+
+        let from_addin = std::env::args_os().any(|a| a.to_string_lossy().starts_with("ccr://"));
+
         app.scan_cameras();
         if app.settings.addin.enabled {
             app.start_daemon();
+        }
+        if from_addin {
+            app.toast("已从 PowerPoint 启动，回到面板点「开始导入」即可", false);
         }
         if let Some(paths) = preload {
             if !paths.is_empty() {
@@ -362,6 +377,50 @@ impl App {
     // ------------------------------------------------------------------
     // 动作
     // ------------------------------------------------------------------
+
+    /// 主页「导入到相机」：按卡里最后一张的前缀 / 位数生成名字，弹确认框
+    pub fn prepare_home_import(&mut self) {
+        if self.items.is_empty() {
+            self.toast("先选几张照片", true);
+            return;
+        }
+        let Some(cam) = self.cameras.first().cloned() else {
+            self.toast("未检测到相机：插卡后点「重新检测」", true);
+            return;
+        };
+        let rule = Rule {
+            prefix: cam.prefix.clone(),
+            start: cam.next_num(),
+            end: 0,
+            zfill: true,
+            digits: cam.digits,
+            fsuffix: String::new(),
+            forcext: cam.ext.clone(),
+        };
+        let names = plan_names(&self.items, &rule);
+        let first = names.first().cloned().unwrap_or_default();
+        let last = names.last().cloned().unwrap_or_default();
+        self.dialog = Some(Dialog {
+            title: format!("导入到相机 · {}", cam.folder),
+            body: format!(
+                "目标：{}\n将写入 {} 个文件：{} … {}\n同名文件跳过，原文件不动。",
+                cam.root.display(),
+                names.len(),
+                first,
+                last
+            ),
+            yes: format!("确认导入 {} 个", names.len()),
+            cancel: Some("取消".into()),
+            action: Action::QuickImport,
+            danger: false,
+        });
+        self.quick = Some(QuickPlan {
+            items: self.items.clone(),
+            names,
+            camera: cam,
+            skipped: 0,
+        });
+    }
 
     pub fn run_quick(&mut self) {
         let Some(plan) = self.quick.take() else {
@@ -637,81 +696,18 @@ impl App {
     // 绘制
     // ------------------------------------------------------------------
 
-    fn sidebar(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("nav")
-            .exact_width(208.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::none()
-                    .fill(NAV_BG)
-                    .stroke(egui::Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(egui::Margin {
-                        left: 12.0,
-                        right: 12.0,
-                        top: 16.0,
-                        bottom: 12.0,
-                    }),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rect, Rounding::same(7.0), ACCENT);
-                    ui.painter()
-                        .circle_filled(rect.center(), 6.0, Color32::WHITE);
-                    ui.painter().circle_filled(rect.center(), 2.6, ACCENT);
-                    ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("相机照片工具").size(13.5).strong());
-                        ui.label(RichText::new("v2.0 · Rust").size(10.5).color(FAINT));
-                    });
-                });
-                ui.add_space(14.0);
-
-                for page in [
-                    Page::Home,
-                    Page::Files,
-                    Page::Rules,
-                    Page::Output,
-                    Page::Replace,
-                    Page::Ppt,
-                ] {
-                    if theme::nav_item(ui, page.nav(), self.page == page).clicked() {
-                        self.page = page;
-                    }
-                }
-
-                let bottom = ui.available_height() - 74.0;
-                if bottom > 0.0 {
-                    ui.add_space(bottom);
-                }
-                if theme::nav_item(ui, Page::Settings.nav(), self.page == Page::Settings).clicked()
-                {
-                    self.page = Page::Settings;
-                }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if theme::link(ui, "GitHub").clicked() {
-                        let _ = open_url(ccr_core::GITHUB_URL);
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let daemon_ok = self.daemon.as_ref().map(|d| d.ok()).unwrap_or(false);
-                        ui.label(
-                            RichText::new(if daemon_ok {
-                                "插件服务 开"
-                            } else {
-                                "插件服务 关"
-                            })
-                            .size(10.5)
-                            .color(if daemon_ok { OK } else { FAINT }),
-                        );
-                    });
-                });
-            });
-    }
-
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            let sub = matches!(
+                self.page,
+                Page::Files | Page::Rules | Page::Output | Page::Replace | Page::Ppt
+            );
+            if sub && theme::top_nav(ui, "← 更多", false).clicked() {
+                self.page = Page::More;
+            }
+            if sub {
+                ui.add_space(4.0);
+            }
             ui.vertical(|ui| {
                 ui.label(theme::title(self.page.nav()));
                 ui.label(theme::dim(self.page.subtitle()));
@@ -724,16 +720,26 @@ impl App {
                         } else {
                             0.0
                         })
-                        .desired_width(140.0)
+                        .desired_width(120.0)
                         .text(format!("{done}/{total}")),
                     );
                 }
                 if self.busy {
                     ui.spinner();
                 }
+                ui.add_space(10.0);
+                if theme::top_nav(ui, "设置", self.page == Page::Settings).clicked() {
+                    self.page = Page::Settings;
+                }
+                if theme::top_nav(ui, "更多功能", self.page == Page::More).clicked() {
+                    self.page = Page::More;
+                }
+                if theme::top_nav(ui, "导入照片", self.page == Page::Home).clicked() {
+                    self.page = Page::Home;
+                }
             });
         });
-        ui.add_space(10.0);
+        ui.add_space(12.0);
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -742,17 +748,19 @@ impl App {
         }
         let map = [
             (egui::Key::Num1, Page::Home),
-            (egui::Key::Num2, Page::Files),
-            (egui::Key::Num3, Page::Rules),
-            (egui::Key::Num4, Page::Output),
-            (egui::Key::Num5, Page::Replace),
-            (egui::Key::Num6, Page::Ppt),
-            (egui::Key::Num7, Page::Settings),
+            (egui::Key::Num2, Page::More),
+            (egui::Key::Num3, Page::Settings),
         ];
         for (key, page) in map {
             if ctx.input(|i| i.key_pressed(key)) {
                 self.page = page;
             }
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.page = match self.page {
+                Page::Home | Page::More | Page::Settings => Page::Home,
+                _ => Page::More,
+            };
         }
     }
 
@@ -918,14 +926,12 @@ impl eframe::App for App {
             self.on_drop(dropped);
         }
 
-        self.sidebar(ctx);
-
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin {
-                left: 24.0,
-                right: 24.0,
-                top: 20.0,
-                bottom: 16.0,
+                left: 28.0,
+                right: 28.0,
+                top: 22.0,
+                bottom: 18.0,
             }))
             .show(ctx, |ui| {
                 self.top_bar(ui);
@@ -933,6 +939,7 @@ impl eframe::App for App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
                         Page::Home => self.home_page(ui),
+                        Page::More => self.more_page(ui),
                         Page::Files => self.files_page(ui),
                         Page::Rules => self.rules_page(ui),
                         Page::Output => self.output_page(ui),

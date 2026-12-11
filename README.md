@@ -16,7 +16,7 @@
 [![Downloads](https://img.shields.io/github/downloads/yelina123/camera-renamer/total?color=2563EB)](https://github.com/yelina123/camera-renamer/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[下载 Windows 版](https://github.com/yelina123/camera-renamer/releases/latest)　·　[三步上手](#三步完事)　·　[PPT 插件](#powerpoint-插件)　·　[界面](#界面)　·　[常见问题](#常见问题)
+[下载 Windows 版](https://github.com/yelina123/camera-renamer/releases/latest)　·　[三步上手](#三步完事)　·　[PPT 插件](#powerpoint-插件)　·　[常见问题](#常见问题)
 
 </div>
 
@@ -29,14 +29,10 @@
 
 | ①　插卡 | ②　拖文件夹 | ③　点确认 |
 | :--: | :--: | :--: |
-| 相机存储卡挂到电脑上 | 把装照片的文件夹拖到 `camera-renamer.exe` 图标 | 看一眼首尾编号，点「确认导入」 |
+| 相机存储卡挂到电脑上 | 把文件夹拖进主界面（或拖到 exe 图标） | 看一眼首尾编号，点「确认导入」 |
 | 自动扫 `DCIM`，读出最后一号 | 自然排序，`幻灯片 2` 排在 `10` 前面 | 复制进卡，源文件原地不动 |
 
-<p align="center">
-<img src="docs/images/quick-confirm.png" width="600" alt="导入确认框">
-</p>
-
-确认框会把话说清楚：目标目录、卡里已有多少张、首尾文件名、同名怎么处理、编号会不会溢出。
+点「导入到相机」后会先给你看一眼：目标目录、卡里已有多少张、首尾文件名、同名怎么处理、编号会不会溢出。确认后才开始写卡。
 
 **两条退路**，都不会让你卡住：没识别到卡 → 打开主界面，文件已经加好；点「取消」→ 同样回主界面，规则随你改。
 
@@ -68,19 +64,15 @@ v2.0 换掉的不只是语言：
 | 📷 **相机识别** | 定位 `DCIM/100MEDIA`、`100CANON`、`100MSDCF`，读出最后一号并接续 |
 | 💾 **三种输出** | 复制到新目录（默认）/ 原地重命名 / 直接导入相机 |
 | 🔄 **批量替换** | 保留旧文件名、只换内容；左右两栏各自排序后一一对应 |
-| ⌨️ **键盘切页** | `1`–`7` 在七个页面之间直接跳 |
+| ⌨️ **键盘** | `1` 导入 / `2` 更多 / `3` 设置；`Esc` 回到上一级 |
 
 ## PowerPoint 插件
 
 演示文稿在电脑上，照片只能靠截图？现在点一下按钮，幻灯片直接变成相机里的照片。
 
-<p align="center">
-<img src="docs/images/taskpane.png" width="300" alt="PPT 插件面板">
-</p>
-
-1. **装一次**：程序 → 「PPT 导入」→「安装插件到 PowerPoint」。只动当前用户，不需要管理员。
+1. **装一次**：程序 → 「设置」→「PowerPoint 插件」→「安装插件到 PowerPoint」。只动当前用户，不需要管理员。
 2. **重启 PowerPoint**，「开始」选项卡右侧出现 **相机照片工具 → 导入到相机**。
-3. 面板里选范围、图片宽度、同名处理 —— 点「开始导入」。
+3. 面板里选范围、图片宽度、同名处理 —— 点「开始导入」。程序没开也不要紧：面板会用 `ccr://` 把它拉起来，等服务就绪后自动继续。
 4. 进度条走完，卡里就多出 `IMG_0149.JPG`、`IMG_0150.JPG`……
 
 ```text
@@ -97,23 +89,6 @@ slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
 老版本 Office 没有 PowerPointApi 1.8 也不耽误：「PPT 导入」页可以选一个 pptx，由桌面程序调用本机 PowerPoint 导出（失败再退 LibreOffice），或命令行 `ccr import-ppt`。
 
 安装细节、证书、端口、侧载排错 → [`docs/addin.md`](docs/addin.md)
-
-## 界面
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/home.png" alt="主页"><br><sub><b>主页</b>　两件事一目了然，下面是相机状态</sub></td>
-<td width="50%"><img src="docs/images/files.png" alt="文件列表"><br><sub><b>文件列表</b>　自然排序 + 实时预览新名字</sub></td>
-</tr>
-<tr>
-<td><img src="docs/images/rules.png" alt="命名规则"><br><sub><b>命名规则</b>　前缀、起止号、补零、扩展名</sub></td>
-<td><img src="docs/images/output-camera.png" alt="输出设置"><br><sub><b>输出</b>　识别相机后自动接续编号</sub></td>
-</tr>
-<tr>
-<td><img src="docs/images/replace.png" alt="批量替换"><br><sub><b>批量替换</b>　旧名保留，内容换新</sub></td>
-<td><img src="docs/images/ppt.png" alt="PPT 导入"><br><sub><b>PPT 导入</b>　服务状态、装插件、单独导 pptx</sub></td>
-</tr>
-</table>
 
 ## 快速开始
 
@@ -204,7 +179,7 @@ camera-renamer/
 │   └── app/        # 界面（egui）+ 命令行（ccr）
 ├── addin/          # PowerPoint 加载项：manifest、任务窗格、图标
 ├── assets/fonts/   # 内嵌 OPPO Sans
-├── docs/images/    # README 用图
+├── docs/images/    # 宣传图
 └── legacy/         # v1.6 的 Python 实现，留作对照
 ```
 
@@ -263,7 +238,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
-- **v2.0** —— Rust 重写（egui + 4 个 crate）；新增 PowerPoint 插件与 `ccr import-ppt`；单文件 exe；键盘 1–7 切页
+- **v2.0** —— Rust 重写（egui + 4 个 crate）；主页收敛成「选照片 → 确认 → 写卡」；新增 PowerPoint 插件与 `ccr import-ppt`；单文件 exe
 - **v1.6** —— 文件夹拖到图标即可一键「排序 → 改名 → 导入相机」；新增 `test_quick.py`
 - **v1.5** —— 名称自然排序修复；相机识别 + 直接导入；每页滚动区、固定底栏
 - **v1.4** —— 去掉独立分隔符，改为写入前缀；新增「从示例文件识别」
