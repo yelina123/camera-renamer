@@ -31,7 +31,7 @@
   </Hosts>
 
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://yelina123.github.io/camera-renamer/addin/taskpane.html?port=__PORT__"/>
+    <SourceLocation DefaultValue="https://yelina123.github.io/camera-renamer/addin/launch.html?port=__PORT__"/>
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
@@ -80,7 +80,7 @@
         <bt:Image id="Icon.80" DefaultValue="https://yelina123.github.io/camera-renamer/addin/assets/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Taskpane.Url" DefaultValue="https://yelina123.github.io/camera-renamer/addin/taskpane.html?port=__PORT__"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://yelina123.github.io/camera-renamer/addin/launch.html?port=__PORT__"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="CameraRenamer.GroupLabel" DefaultValue="相机照片工具"/>

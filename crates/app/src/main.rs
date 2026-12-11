@@ -56,6 +56,13 @@ fn main() {
         return;
     }
 
+    // 从 PowerPoint 面板拉起时：如果程序已经在跑（服务在 8765 上应答），
+    // 就不再开第二个窗口，直接退出，让面板继续用现有实例。
+    let from_addin = raw.iter().any(|a| a.to_string_lossy().starts_with("ccr://"));
+    if from_addin && service_alive() {
+        return;
+    }
+
     let preload = if paths.is_empty() { None } else { Some(paths) };
 
     let options = eframe::NativeOptions {
@@ -75,6 +82,34 @@ fn main() {
     if let Err(e) = result {
         let log = std::env::temp_dir().join("camera-renamer-crash.log");
         let _ = std::fs::write(&log, format!("启动失败：{e}\n"));
+    }
+}
+
+/// 通过 http 端口探一下本地服务是否已经在跑
+fn service_alive() -> bool {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+
+    let addr: SocketAddr = match "127.0.0.1:8765".parse() {
+        Ok(a) => a,
+        Err(_) => return false,
+    };
+    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
+    if stream
+        .write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    match stream.read(&mut buf) {
+        Ok(n) => String::from_utf8_lossy(&buf[..n]).contains("200"),
+        Err(_) => false,
     }
 }
 
