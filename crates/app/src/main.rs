@@ -23,6 +23,19 @@ fn main() {
         }
     }
 
+    // 有些启动器不会给带空格的路径加引号，参数会被拆成几段；这里兜底拼回去
+    if paths.is_empty() && raw.len() > 1 {
+        let joined = raw
+            .iter()
+            .map(|s| s.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let p = PathBuf::from(joined.trim_matches('"'));
+        if p.exists() {
+            paths.push(p);
+        }
+    }
+
     // 排错用：记录一次启动时收到的参数
     if !raw.is_empty() {
         let log = std::env::temp_dir().join("camera-renamer-args.log");
