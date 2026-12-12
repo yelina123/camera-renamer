@@ -185,6 +185,16 @@ impl App {
             let _ = crate::addin::register_protocol();
         }
 
+        // 升级自愈：装过插件（开机启动开着）但 Office 侧载表里没有登记项，
+        // 说明是老版本留下的半成品，补一次，不用用户再点安装。
+        #[cfg(windows)]
+        if app.settings.addin.autostart {
+            let port = app.settings.addin.https_port;
+            if let Some(note) = crate::addin::repair_if_needed(port) {
+                app.addin_note = Some(note);
+            }
+        }
+
         let from_addin = std::env::args_os().any(|a| a.to_string_lossy().starts_with("ccr://"));
 
         app.scan_cameras();

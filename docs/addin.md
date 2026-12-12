@@ -28,11 +28,12 @@
 2. 确认 **本地服务** 显示「后台服务运行中」（`https://127.0.0.1:8766`）。
 3. 点 **安装插件到 PowerPoint**。
 
-这一步做了四件事，都只影响当前用户，**不需要管理员权限**：
+这一步做了五件事，都只影响当前用户，**不需要管理员权限**：
 
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
-| 写插件清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | Office 启动时扫这个目录，看到清单就注册加载项 |
+| 登记加载项 | `HKCU\Software\Microsoft\Office\16.0\Wef\Developer` 下，值名 = 清单里的 `<Id>`，值 = 清单路径 | **Office 只认这里的登记**。只把 xml 放进 Wef 目录不会加载 |
+| 存放清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | 上面那条登记指向这个文件，Office 启动时按路径读 |
 | 信任本地证书 | 「当前用户 → 受信任的根证书颁发机构」 | 插件页面跑在 `https://127.0.0.1:8766`，自签名证书不信任就会被拦 |
 | 注册 `ccr://` 协议 | `HKCU\Software\Classes\ccr` | 万一后台服务没起，点链接可以用它把 `--background` 拉起来 |
 | 写开机启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\CameraRenamer` | 登录后就让后台服务待命，面板随时打开都有人应答 |
@@ -43,6 +44,27 @@
 
 4. **完全退出 PowerPoint**（包括托盘图标里的后台进程），再打开任意演示文稿。
 5. 「开始」选项卡右侧出现名为 **相机照片工具** 的组，里面是 **导入到相机**。
+
+### 装好了但 PowerPoint 里没有按钮？
+
+先确认这三点，基本能定位：
+
+```powershell
+# 1. 侧载登记在不在（应打印出相机照片工具的 GUID 和 xml 路径）
+reg query "HKCU\Software\Microsoft\Office\16.0\Wef\Developer" /v e69d1d50-db33-422b-8c17-4068e4178220
+
+# 2. 清单文件在不在
+Test-Path "$env:LOCALAPPDATA\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml"
+
+# 3. PowerPoint 是不是真的退干净了（有输出就说明还开着）
+Get-Process POWERPNT -ErrorAction SilentlyContinue
+```
+
+登记缺失的话，在程序里重新点一次 **安装插件到 PowerPoint**（v2.1.1 起，程序启动时也会自动补登记）。
+登记和文件都在，就把 PowerPoint 彻底退掉（任务管理器里确认 `POWERPNT.EXE` 没了）再打开。
+
+另外两种情况无法解决：**Office 2013 及更早**不支持加载项命令（`VersionOverrides`），装了也不会出现按钮；
+**WPS** 用的是另一套加载项体系，不认 Office 的清单。
 
 ### 手动安装（自动安装失败时）
 

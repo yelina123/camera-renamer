@@ -13,7 +13,7 @@
            xsi:type="TaskPaneApp">
 
   <Id>e69d1d50-db33-422b-8c17-4068e4178220</Id>
-  <Version>2.1.0.0</Version>
+  <Version>2.1.1.0</Version>
   <ProviderName>yelina123</ProviderName>
   <DefaultLocale>zh-CN</DefaultLocale>
   <DisplayName DefaultValue="相机照片工具"/>

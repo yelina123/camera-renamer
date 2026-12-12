@@ -38,10 +38,11 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.1 —— PowerPoint 插件改成完全离线。
+            相机照片工具 v2.1.1 —— 修复 PowerPoint 里看不到插件按钮。
 
             - 解压后双击 `camera-renamer.exe`；命令行用 `ccr.exe`
             - 面板页面和图标已经编进 exe，由本机 `127.0.0.1` 派发，安装后无需联网
             - 安装：「设置 → PowerPoint 插件 → 安装插件到 PowerPoint」，会顺带写开机启动
+            - 从 v2.1.0 升级：打开程序会自动补登记，然后完全退出 PowerPoint 再打开即可
             - 后台服务独立常驻（约 6 MB），关掉界面不影响 PowerPoint 面板；不想要可在同一页停止
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)
