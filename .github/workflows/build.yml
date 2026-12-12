@@ -82,9 +82,9 @@ jobs:
             } catch { }
           }
           if (-not $ok) { throw "后台服务 10 秒内没有就绪" }
-          $h = Invoke-WebRequest -Uri "https://127.0.0.1:8766/taskpane.html" -TimeoutSec 5
+          $h = Invoke-WebRequest -Uri "https://127.0.0.1:8766/taskpane.html" -TimeoutSec 5 -SkipCertificateCheck
           if ($h.StatusCode -ne 200) { throw "本地面板返回 $($h.StatusCode)" }
-          $m = Invoke-WebRequest -Uri "https://127.0.0.1:8766/manifest.xml" -TimeoutSec 5
+          $m = Invoke-WebRequest -Uri "https://127.0.0.1:8766/manifest.xml" -TimeoutSec 5 -SkipCertificateCheck
           if ($m.Content -notmatch "127\.0\.0\.1:8766/taskpane\.html") { throw "清单没有指向本地面板" }
           Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/shutdown" -Method Post -TimeoutSec 3 | Out-Null
           if (-not $p.WaitForExit(5000)) { throw "shutdown 后后台进程没有退出" }

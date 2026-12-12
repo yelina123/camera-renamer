@@ -29,7 +29,6 @@ jobs:
           Copy-Item target/release/camera-renamer.exe out/camera-renamer/
           Copy-Item target/release/ccr.exe out/camera-renamer/
           Copy-Item README.md, LICENSE out/camera-renamer/
-          Copy-Item -Recurse addin out/camera-renamer/addin
           Copy-Item -Recurse docs out/camera-renamer/docs
           Compress-Archive -Path out/camera-renamer -DestinationPath camera-renamer-windows-x64.zip -Force
 
@@ -39,8 +38,10 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.0 —— Rust 重写版，附带 PowerPoint 插件。
+            相机照片工具 v2.1 —— PowerPoint 插件改成完全离线。
 
             - 解压后双击 `camera-renamer.exe`；命令行用 `ccr.exe`
-            - PPT 插件：程序内「PPT 导入」→「安装插件到 PowerPoint」，重启 PowerPoint 后「开始」选项卡出现「导入到相机」
+            - 面板页面和图标已经编进 exe，由本机 `127.0.0.1` 派发，安装后无需联网
+            - 安装：「设置 → PowerPoint 插件 → 安装插件到 PowerPoint」，会顺带写开机启动
+            - 后台服务独立常驻（约 6 MB），关掉界面不影响 PowerPoint 面板；不想要可在同一页停止
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)
