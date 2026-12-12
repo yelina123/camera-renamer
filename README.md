@@ -96,7 +96,7 @@ slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
 
 ### 下载即用
 
-到 [Releases](https://github.com/yelina123/camera-renamer/releases/latest) 下 `camera-renamer-windows-x64.zip`，解压双击 `camera-renamer.exe`。不装任何东西，整个目录可以随便挪。
+到 [Releases](https://github.com/yelina123/camera-renamer/releases/latest) 下 `camera-renamer-windows-x64.zip`，解压双击 `camera-renamer.exe`。不装任何东西，整个目录可以随便挪——**挪完之后如果装过 PPT 插件，去「设置 → PowerPoint 插件」再点一次「安装插件到 PowerPoint」**，因为开机启动和清单里记的都是绝对路径。
 
 ### 从源码构建
 
