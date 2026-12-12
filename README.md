@@ -246,6 +246,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.1.2** —— 侧载清单搬出 Office 的 `Wef` 缓存目录（放那里会被清掉，变成「登记还在、文件没了」）；设置页加 **诊断**（逐项列出登记 / 清单 / Wef 缓存 / 策略）和 **清缓存并重装**
 - **v2.1.1** —— 修复「装完在 PowerPoint 里看不到按钮」：补上 Office 侧载表登记（`HKCU\...\Wef\Developer`），并让程序启动时自动补登记
 - **v2.1** —— PPT 插件改成完全离线：面板与图标编进 exe，由 `127.0.0.1` 派发；后台服务独立常驻（约 6 MB）并随 Windows 启动，关窗口不断连；设置页里可启动 / 停止 / 重启后台服务
 - **v2.0** —— Rust 重写（egui + 4 个 crate）；主页收敛成「选照片 → 确认 → 写卡」；新增 PowerPoint 插件与 `ccr import-ppt`；单文件 exe

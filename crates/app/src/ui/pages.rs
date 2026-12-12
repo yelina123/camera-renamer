@@ -1163,10 +1163,10 @@ impl App {
             ui.label(section("插件怎么装（一次就好）"));
             ui.add_space(4.0);
             for step in [
-                "1. 点上面的「安装插件到 PowerPoint」：插件清单会放进 Office 侧载目录，本地证书装进当前用户信任区，不需要管理员权限。",
-                "2. 完全退出 PowerPoint，再重新打开一份演示文稿。",
-                "3. 「开始」选项卡右侧会出现「相机照片工具」组，点「导入到相机」。",
-                "4. 没出现的话：文件 → 选项 → 信任中心 → 信任中心设置 → 受信任的加载项目录，确认已信任该目录，再重启 Office。",
+                "1. 点上面的「安装插件到 PowerPoint」：清单写到 %LOCALAPPDATA%\\camera-renamer\\addin，并在 Office 侧载表登记；证书装进当前用户信任区。不需要管理员权限。",
+                "2. 完全退出 PowerPoint（任务管理器里确认 POWERPNT.EXE 没了），再重新打开。",
+                "3. 「开始」选项卡右侧出现「相机照片工具」组，点「导入到相机」。",
+                "4. 没出现：先点「诊断」；再试 文件 → 选项 → 信任中心 → 信任中心设置 → 受信任的加载项目录，勾上「下次启动 Office 时清除所有已启动的 Web 加载项缓存」，然后重启 Office。",
             ] {
                 ui.label(dim(step));
                 ui.add_space(3.0);
@@ -1296,6 +1296,10 @@ impl App {
                 if primary(ui, "安装插件到 PowerPoint").clicked() {
                     self.install_addin();
                 }
+                if secondary(ui, "诊断").clicked() {
+                    let port = self.settings.addin.https_port;
+                    self.addin_note = Some(crate::addin::diagnose(port));
+                }
                 if up {
                     if secondary(ui, "停止后台服务").clicked() {
                         self.dialog = Some(Dialog {
@@ -1321,6 +1325,21 @@ impl App {
                 ui.add_space(6.0);
                 ui.label(RichText::new(note).size(12.0).color(DIM));
             }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(dim("装完还是没出现？"));
+                if link(ui, "清缓存并重装").clicked() {
+                    self.dialog = Some(Dialog {
+                        title: "清空 Office 加载项缓存？".into(),
+                        body: "Office 会把「这个加载项加载过 / 加载失败」记在缓存里。缓存一旦记错，改清单、重启多少次都不生效。\n\n这一步删掉 %LOCALAPPDATA%\\Microsoft\\Office\\16.0\\Wef（纯缓存，Office 下次启动会自动重建），然后重写清单并重新登记。\n\n点之前请完全退出 PowerPoint（任务管理器里确认 POWERPNT.EXE 没了）。其他 Office 加载项下次打开时会自行重新加载。"
+                            .into(),
+                        yes: "清理并重装".into(),
+                        cancel: Some("取消".into()),
+                        action: Action::ReinstallAddin,
+                        danger: false,
+                    });
+                }
+            });
         });
 
         ui.add_space(10.0);

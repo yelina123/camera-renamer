@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "camera-renamer"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "ccr-core",
  "ccr-ppt",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "ccr-core"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -504,14 +504,14 @@ dependencies = [
 
 [[package]]
 name = "ccr-ppt"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "ccr-core",
 ]
 
 [[package]]
 name = "ccr-service"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "base64 0.22.1",
  "ccr-core",

@@ -33,7 +33,7 @@
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
 | 登记加载项 | `HKCU\Software\Microsoft\Office\16.0\Wef\Developer` 下，值名 = 清单里的 `<Id>`，值 = 清单路径 | **Office 只认这里的登记**。只把 xml 放进 Wef 目录不会加载 |
-| 存放清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | 上面那条登记指向这个文件，Office 启动时按路径读 |
+| 存放清单 | `%LOCALAPPDATA%\camera-renamer\addin\manifest.xml` | 上面那条登记指向这个文件。**故意不放在 `Wef` 里**：那是 Office 的缓存目录，会被清理重建，清了就成了「登记还在、文件没了」 |
 | 信任本地证书 | 「当前用户 → 受信任的根证书颁发机构」 | 插件页面跑在 `https://127.0.0.1:8766`，自签名证书不信任就会被拦 |
 | 注册 `ccr://` 协议 | `HKCU\Software\Classes\ccr` | 万一后台服务没起，点链接可以用它把 `--background` 拉起来 |
 | 写开机启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\CameraRenamer` | 登录后就让后台服务待命，面板随时打开都有人应答 |
@@ -47,40 +47,50 @@
 
 ### 装好了但 PowerPoint 里没有按钮？
 
-先确认这三点，基本能定位：
+先在程序里点 **诊断**（设置 → PowerPoint 插件）。它会把这几项直接摆在界面上：
 
-```powershell
-# 1. 侧载登记在不在（应打印出相机照片工具的 GUID 和 xml 路径）
-reg query "HKCU\Software\Microsoft\Office\16.0\Wef\Developer" /v e69d1d50-db33-422b-8c17-4068e4178220
+| 项 | 正常值 | 异常意味着 |
+| :-- | :-- | :-- |
+| 侧载登记 | 有 → `...\camera-renamer\addin\manifest.xml` | 没有：登记没写进去，重装一次 |
+| 清单文件 | 存在 | 不存在：Office 把缓存清了，点「清缓存并重装」 |
+| Wef 缓存 | 有本加载项的子目录 | 没有子目录：**Office 根本没解析这份清单** |
+| 侧载策略 | 无限制 | 被组策略禁止：`BlockSideloadedAddIns`，需要管理员改策略 |
 
-# 2. 清单文件在不在
-Test-Path "$env:LOCALAPPDATA\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml"
+两条最有效的自救：
 
-# 3. PowerPoint 是不是真的退干净了（有输出就说明还开着）
-Get-Process POWERPNT -ErrorAction SilentlyContinue
-```
+1. **清缓存并重装**（同一页的链接）。Office 会把「这个加载项加载失败」记进缓存，
+   一旦记错，改清单、重启多少次都不生效。这一步删掉 `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef`
+   （纯缓存，Office 会重建），再重新登记。
+2. 手动勾一次同样的开关：文件 → 选项 → 信任中心 → 信任中心设置 → **受信任的加载项目录** →
+   「下次启动 Office 时清除所有已启动的 Web 加载项缓存」→ 确定，然后重启 Office。
 
-登记缺失的话，在程序里重新点一次 **安装插件到 PowerPoint**（v2.1.1 起，程序启动时也会自动补登记）。
-登记和文件都在，就把 PowerPoint 彻底退掉（任务管理器里确认 `POWERPNT.EXE` 没了）再打开。
+还要确认 PowerPoint 真的退干净了（任务管理器里 `POWERPNT.EXE` 没了），关窗口不算。
 
-另外两种情况无法解决：**Office 2013 及更早**不支持加载项命令（`VersionOverrides`），装了也不会出现按钮；
-**WPS** 用的是另一套加载项体系，不认 Office 的清单。
+### 排除法：加载项到底被读到了没有
+
+打开 PowerPoint → **插入 → 我的加载项**。列表里如果能看到「相机照片工具」，说明清单被读到了，
+只是**功能区命令没被这个版本接受**（Office 2013 及更早、或精简版 Office 会砍掉 `VersionOverrides`）。
+这种情况点它仍然能打开面板，只是没有「开始」选项卡里那个按钮。
+
+- 列表里也看不到 → 就是登记 / 缓存 / 策略的问题，按上面的「诊断」逐项排。
+- **WPS** 用的是另一套加载项体系，不认 Office 的清单，装了也不会出现。
 
 ### 手动安装（自动安装失败时）
 
 ```powershell
-# 1. 取清单（端口以实际为准）
-curl.exe -o camera-renamer-addin.xml https://127.0.0.1:8766/manifest.xml
+# 1. 取清单（端口以实际为准；证书没被信任的话加 -k）
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\camera-renamer\addin" | Out-Null
+curl.exe -k -o "$env:LOCALAPPDATA\camera-renamer\addin\manifest.xml" https://127.0.0.1:8766/manifest.xml
 
-# 2. 放进侧载目录
-$dir = "$env:LOCALAPPDATA\Microsoft\Office\16.0\Wef"
-New-Item -ItemType Directory -Force -Path $dir | Out-Null
-Copy-Item camera-renamer-addin.xml $dir
+# 2. 在侧载表登记（值名 = 清单里的 <Id>，值 = 清单完整路径）
+reg add "HKCU\Software\Microsoft\Office\16.0\Wef\Developer" `
+  /v e69d1d50-db33-422b-8c17-4068e4178220 `
+  /t REG_SZ /d "$env:LOCALAPPDATA\camera-renamer\addin\manifest.xml" /f
 
 # 3. 信任本地证书
 certutil -user -addstore Root "$env:USERPROFILE\.camera_renamer\cert.pem"
 
-# 4. 重启 PowerPoint
+# 4. 完全退出 PowerPoint 再打开
 ```
 
 也可以直接点面板里的 **打开插件页面**，在浏览器里先看一遍：

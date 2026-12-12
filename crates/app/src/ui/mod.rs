@@ -75,6 +75,7 @@ pub enum Action {
     RenameInPlace,
     Replace,
     StopBackground,
+    ReinstallAddin,
     None,
 }
 
@@ -917,6 +918,13 @@ impl App {
                     Action::RenameInPlace => self.start_rename_in_place(),
                     Action::Replace => self.run_replace(),
                     Action::StopBackground => self.stop_background(),
+                    Action::ReinstallAddin => match crate::addin::clear_cache() {
+                        Ok(()) => {
+                            self.install_addin();
+                            self.toast("缓存已清空，插件重新登记完成；打开 PowerPoint 看看", false);
+                        }
+                        Err(e) => self.toast(e, true),
+                    },
                     Action::None => {}
                 }
             } else if action == Action::QuickImport {

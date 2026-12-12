@@ -38,11 +38,14 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.1.1 —— 修复 PowerPoint 里看不到插件按钮。
+            相机照片工具 v2.1.2 —— 侧载清单不再放在 Office 的缓存目录里。
 
-            - 解压后双击 `camera-renamer.exe`；命令行用 `ccr.exe`
-            - 面板页面和图标已经编进 exe，由本机 `127.0.0.1` 派发，安装后无需联网
-            - 安装：「设置 → PowerPoint 插件 → 安装插件到 PowerPoint」，会顺带写开机启动
-            - 从 v2.1.0 升级：打开程序会自动补登记，然后完全退出 PowerPoint 再打开即可
-            - 后台服务独立常驻（约 6 MB），关掉界面不影响 PowerPoint 面板；不想要可在同一页停止
+            - **v2.1.1 及更早装过插件的，请务必换这一版**：清单原来写在
+              `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\`，那是 Office 的缓存目录，
+              会被清理重建，于是出现「登记还在、文件没了」，PowerPoint 里就没有按钮
+            - 现在写到 `%LOCALAPPDATA%\camera-renamer\addin\manifest.xml`，登记指向这里
+            - 设置页新增 **诊断**：逐项列出侧载登记、清单文件、Wef 缓存、组策略，一眼看出断在哪
+            - 设置页新增 **清缓存并重装**：Office 会把「加载失败」记进缓存，缓存一脏怎么改都不生效
+            - 安装后完全退出 PowerPoint 再打开；「插入 → 我的加载项」里能查到，说明清单已被读到
+            - 其余不变：面板与图标编在 exe 内，本机 `127.0.0.1` 派发，完全离线可用
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)
