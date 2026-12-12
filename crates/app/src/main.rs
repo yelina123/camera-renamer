@@ -3,12 +3,15 @@
 //!
 //! 拖拽启动时 Windows 会把路径作为参数传进来。这里用 `args_os` 逐个校验，
 //! 并把解析结果写到 `%TEMP%\camera-renamer-args.log`，出问题时可以直接看日志。
+//!
+//! 带 `--background` 时不开窗口，只跑本地服务并常驻（开机启动、`ccr://` 都走这里）。
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 fn main() {
     let raw: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let has = |flag: &str| raw.iter().any(|a| a.to_string_lossy() == flag);
 
     // 拖拽 / 快捷方式可能带引号或尾随反斜杠，统一交给 PathBuf 判断
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -56,10 +59,16 @@ fn main() {
         return;
     }
 
-    // 从 PowerPoint 面板拉起时：如果程序已经在跑（服务在 8765 上应答），
-    // 就不再开第二个窗口，直接退出，让面板继续用现有实例。
-    let from_addin = raw.iter().any(|a| a.to_string_lossy().starts_with("ccr://"));
-    if from_addin && service_alive() {
+    // 后台守护：不建窗口，只跑服务。开机启动和 ccr:// 兜底都进来这里。
+    if has("--background") {
+        camera_renamer::daemon::run_background();
+    }
+
+    // 从 PowerPoint 拉起时如果服务已经在跑，不用再开一个窗口
+    let from_addin = raw
+        .iter()
+        .any(|a| a.to_string_lossy().starts_with("ccr://"));
+    if from_addin && camera_renamer::daemon::alive() {
         return;
     }
 
@@ -82,34 +91,6 @@ fn main() {
     if let Err(e) = result {
         let log = std::env::temp_dir().join("camera-renamer-crash.log");
         let _ = std::fs::write(&log, format!("启动失败：{e}\n"));
-    }
-}
-
-/// 通过 http 端口探一下本地服务是否已经在跑
-fn service_alive() -> bool {
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
-    use std::time::Duration;
-
-    let addr: SocketAddr = match "127.0.0.1:8765".parse() {
-        Ok(a) => a,
-        Err(_) => return false,
-    };
-    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
-    if stream
-        .write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-        .is_err()
-    {
-        return false;
-    }
-    let mut buf = [0u8; 256];
-    match stream.read(&mut buf) {
-        Ok(n) => String::from_utf8_lossy(&buf[..n]).contains("200"),
-        Err(_) => false,
     }
 }
 

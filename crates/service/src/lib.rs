@@ -316,6 +316,16 @@ fn api(method: &Method, path: &str, body: &str, state: &Arc<State>) -> Response<
             json(200, json!({"ok": true}))
         }
 
+        (Method::Post, ["shutdown"]) => {
+            // 先把 200 送出去，再退进程，免得调用方拿到连接重置。
+            // 只对本机回环开放，能被调用的前提是用户自己点了「停止后台服务」。
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(250));
+                std::process::exit(0);
+            });
+            json(200, json!({"ok": true}))
+        }
+
         _ => json(404, json!({"ok": false, "error": "unknown api"})),
     }
 }

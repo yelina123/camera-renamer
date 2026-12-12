@@ -74,6 +74,7 @@ pub enum Action {
     RenameCamera,
     RenameInPlace,
     Replace,
+    StopBackground,
     None,
 }
 
@@ -118,6 +119,8 @@ pub struct App {
     pub cameras: Vec<CameraInfo>,
     pub scanning: bool,
     pub daemon: Option<ccr_service::Running>,
+    /// 服务是「别处（后台常驻进程）在跑，本窗口只是连上去」，不是本进程起的
+    pub daemon_attached: bool,
     pub settings: Settings,
 
     // 交互
@@ -161,6 +164,7 @@ impl App {
             cameras: Vec::new(),
             scanning: true,
             daemon: None,
+            daemon_attached: false,
             settings,
             toast: None,
             dialog: None,
@@ -184,7 +188,14 @@ impl App {
         let from_addin = std::env::args_os().any(|a| a.to_string_lossy().starts_with("ccr://"));
 
         app.scan_cameras();
-        if app.settings.addin.enabled {
+        // 后台常驻服务已经在跑就直接连过去：不要再抢一遍端口，
+        // 也让「安装插件」「打开自检页」这些操作拿到正确的地址。
+        if let Some(running) = crate::daemon::attach() {
+            app.daemon = Some(running);
+            app.daemon_attached = true;
+        } else if app.settings.addin.enabled && app.settings.addin.autostart {
+            // 只有「装过插件、而且开机启动开着」才静默拉起后台；
+            // 单纯打开程序改照片不该在系统里留进程。
             app.start_daemon();
         }
         if from_addin {
@@ -214,25 +225,67 @@ impl App {
         });
     }
 
+    /// 确保有一个后台服务在跑：已经在跑就连上去，否则拉起守护进程再连。
     pub fn start_daemon(&mut self) {
         if self.daemon.is_some() {
             return;
         }
-        let cfg = ccr_service::Config {
-            https_port: self.settings.addin.https_port,
-            http_port: self.settings.addin.http_port,
-        };
+        if let Some(running) = crate::daemon::attach() {
+            self.daemon = Some(running);
+            self.daemon_attached = true;
+            return;
+        }
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         std::thread::spawn(move || {
-            let running = ccr_service::start(cfg);
-            let _ = tx.send(Msg::Daemon(running));
-            ctx.request_repaint();
+            crate::daemon::spawn_background();
+            // 守护进程冷启动要几十毫秒，最多等 6 秒
+            for _ in 0..24 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                if let Some(running) = crate::daemon::attach() {
+                    let _ = tx.send(Msg::Daemon(running));
+                    ctx.request_repaint();
+                    return;
+                }
+            }
         });
     }
 
-    fn preload(&mut self, paths: Vec<PathBuf>) {
-        match plan_quick(&paths) {
+    /// 停掉再拉一个：改端口之后用
+    pub fn restart_background(&mut self) {
+        let port = self.settings.addin.http_port;
+        let _ = crate::daemon::request_shutdown(port);
+        self.daemon = None;
+        self.daemon_attached = false;
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            crate::daemon::spawn_background();
+            for _ in 0..24 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                if let Some(running) = crate::daemon::attach() {
+                    let _ = tx.send(Msg::Daemon(running));
+                    ctx.request_repaint();
+                    return;
+                }
+            }
+        });
+    }
+
+    /// 停掉开机启动那个后台进程（只停服务，不碰文件）
+    pub fn stop_background(&mut self) {
+        let port = self.settings.addin.http_port;
+        if crate::daemon::request_shutdown(port) {
+            self.daemon = None;
+            self.daemon_attached = false;
+            self.toast("后台服务已停止，下次双击程序会重新起来", false);
+        } else {
+            self.toast("没连上后台服务，可能已经停了", true);
+        }
+    }
+
+    fn preload(&mut self, paths: Vec<PathBuf>) {        match plan_quick(&paths) {
             Ok(plan) => {
                 let body = quick_message(&plan);
                 self.dialog = Some(Dialog {
@@ -345,6 +398,7 @@ impl App {
                 }
                 Msg::Daemon(running) => {
                     self.daemon = Some(running);
+                    self.daemon_attached = true;
                 }
                 Msg::PptDone(Ok(n)) => {
                     self.busy = false;
@@ -852,6 +906,7 @@ impl App {
                     }
                     Action::RenameInPlace => self.start_rename_in_place(),
                     Action::Replace => self.run_replace(),
+                    Action::StopBackground => self.stop_background(),
                     Action::None => {}
                 }
             } else if action == Action::QuickImport {

@@ -2,4 +2,5 @@
 
 pub mod addin;
 pub mod cli;
+pub mod daemon;
 pub mod ui;

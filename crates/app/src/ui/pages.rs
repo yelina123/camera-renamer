@@ -12,7 +12,7 @@ use ccr_core::naming::{add_paths, detect_from_filename, sort_items, Rule, SortKe
 use ccr_core::settings::{OutMode, Settings};
 
 use super::theme::*;
-use super::{App, Page};
+use super::{Action, App, Dialog, Page};
 
 const SORT_LABELS: [&str; 6] = ["名称 ↑", "名称 ↓", "时间 ↑", "时间 ↓", "大小 ↑", "大小 ↓"];
 
@@ -1243,13 +1243,16 @@ impl App {
 
     fn settings_addin(&mut self, ui: &mut egui::Ui) {
         let daemon = self.daemon.clone();
+        let attached = self.daemon_attached;
+        let up = daemon.as_ref().map(|d| d.ok()).unwrap_or(false);
+
         card(ui, |ui| {
             ui.label(section("本地服务"));
             ui.add_space(4.0);
             match &daemon {
                 Some(d) if d.ok() => {
                     ui.horizontal(|ui| {
-                        status_dot(ui, OK, "运行中");
+                        status_dot(ui, OK, if attached { "后台服务运行中" } else { "运行中" });
                         if let Some(p) = d.https_port {
                             pill(
                                 ui,
@@ -1261,7 +1264,7 @@ impl App {
                     });
                     ui.add_space(4.0);
                     ui.label(dim(
-                        "PowerPoint 面板通过这个地址把幻灯片交给本程序；证书只装在当前用户。",
+                        "后台进程托管：关掉这个窗口它也不会停，PowerPoint 随时能用。",
                     ));
                     ui.add_space(6.0);
                     if link(ui, "在浏览器里打开面板自检").clicked() {
@@ -1280,9 +1283,11 @@ impl App {
                 }
                 None => {
                     ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(dim("正在启动…"));
+                        status_dot(ui, DIM, "未运行");
                     });
+                    ui.label(dim(
+                        "后台服务没在跑。装一次插件就会自动置为开机启动，也可以先点下面的「启动本地服务」。",
+                    ));
                 }
             }
 
@@ -1291,9 +1296,24 @@ impl App {
                 if primary(ui, "安装插件到 PowerPoint").clicked() {
                     self.install_addin();
                 }
-                if secondary(ui, "重启本地服务").clicked() {
-                    self.settings.addin.enabled = true;
-                    self.daemon = None;
+                if up {
+                    if secondary(ui, "停止后台服务").clicked() {
+                        self.dialog = Some(Dialog {
+                            title: "停止后台服务？".into(),
+                            body: "停止后 PowerPoint 面板会连不上，直到你下次启动程序。\n已经导入到卡里的文件不受影响。"
+                                .into(),
+                            yes: "停止".into(),
+                            cancel: Some("取消".into()),
+                            action: Action::StopBackground,
+                            danger: true,
+                        });
+                    }
+                    ui.add_space(6.0);
+                    if secondary(ui, "重启后台服务").clicked() {
+                        self.restart_background();
+                        self.toast("正在重启后台服务…", false);
+                    }
+                } else if secondary(ui, "启动后台服务").clicked() {
                     self.start_daemon();
                 }
             });
@@ -1305,9 +1325,46 @@ impl App {
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            ui.label(section("端口与启动"));
+            ui.label(section("开机启动"));
+            ui.add_space(4.0);
+            let mut on = self.settings.addin.autostart;
+            if ui
+                .checkbox(&mut on, "随 Windows 启动后台服务（推荐）")
+                .changed()
+            {
+                match crate::daemon::set_autostart(on) {
+                    Ok(()) => {
+                        self.settings.addin.autostart = on;
+                        let _ = self.settings.save();
+                        if on {
+                            self.start_daemon();
+                        }
+                        self.toast(
+                            if on {
+                                "已加入开机启动，登录后后台待命"
+                            } else {
+                                "已取消开机启动"
+                            },
+                            false,
+                        );
+                    }
+                    Err(e) => {
+                        self.settings.addin.autostart = !on;
+                        self.toast(format!("设置失败：{e}"), true);
+                    }
+                }
+            }
+            ui.add_space(4.0);
             ui.label(dim(
-                "改完端口要重启服务，并重新安装一次插件清单；勾选后每次打开程序都会自动开服务。",
+                "勾上后，登录 Windows 就在后台待命：没有窗口、不占 CPU，PowerPoint 面板随时可用。取消后要手动双击程序。",
+            ));
+        });
+
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            ui.label(section("端口"));
+            ui.label(dim(
+                "一般不用改。改完要重启服务，并重新安装一次插件清单（清单里写死了地址）。",
             ));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -1320,15 +1377,12 @@ impl App {
                 ui.add(
                     egui::DragValue::new(&mut self.settings.addin.http_port).range(1024..=65535),
                 );
-                ui.add_space(12.0);
-                ui.checkbox(&mut self.settings.addin.enabled, "启动时自动开服务");
             });
             ui.add_space(6.0);
             if secondary(ui, "保存并重启服务").clicked() {
                 self.split_settings();
                 let _ = self.settings.save();
-                self.daemon = None;
-                self.start_daemon();
+                self.restart_background();
                 self.toast("服务已重启，端口变更后请重装插件清单", false);
             }
         });
@@ -1338,10 +1392,10 @@ impl App {
             ui.label(section("怎么用"));
             ui.add_space(4.0);
             for step in [
-                "1. 点上面的「安装插件到 PowerPoint」：清单进 Office 侧载目录，证书进当前用户信任区，并注册 ccr:// 协议。",
+                "1. 点上面的「安装插件到 PowerPoint」：清单进 Office 侧载目录、证书进当前用户信任区、注册 ccr:// 协议、写开机启动。",
                 "2. 完全退出 PowerPoint，再重新打开一份演示文稿。",
                 "3. 「开始」选项卡右侧出现「相机照片工具 → 导入到相机」。",
-                "4. 程序没开也没关系：点「开始导入」会自动把它拉起来，等本地服务就绪后继续。",
+                "4. 之后全程不用联网：面板和接口都在本机 127.0.0.1，插着相机点「一键导入」就行。",
             ] {
                 ui.label(dim(step));
                 ui.add_space(3.0);
@@ -1467,8 +1521,13 @@ impl App {
         };
         match crate::addin::install(https, daemon.cert_path.as_deref()) {
             Ok(msg) => {
+                // 安装时已经写好开机启动；把实际状态记下来，并立刻把后台拉起来，
+                // 这样用户装完就能在 PowerPoint 里用，不用等重启。
+                self.settings.addin.autostart = crate::daemon::autostart_enabled();
+                let _ = self.settings.save();
                 self.addin_note = Some(msg);
                 self.toast("插件已安装，重启 PowerPoint 生效", false);
+                self.start_daemon();
             }
             Err(e) => {
                 self.addin_note = Some(e.clone());

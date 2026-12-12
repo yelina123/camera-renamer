@@ -69,6 +69,27 @@ jobs:
           if ($j.paths.Count -ne 1) { throw "应识别 1 个路径，实际 $($j.paths.Count)" }
           if ($j.paths[0] -ne $expected) { throw "路径不一致：$($j.paths[0])" }
 
+      - name: 验证后台常驻模式
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\target\release\camera-renamer.exe" -ArgumentList "--background" -PassThru
+          $ok = $false
+          foreach ($i in 1..40) {
+            Start-Sleep -Milliseconds 250
+            try {
+              $r = Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/health" -TimeoutSec 2
+              if ($r.ok) { $ok = $true; break }
+            } catch { }
+          }
+          if (-not $ok) { throw "后台服务 10 秒内没有就绪" }
+          $h = Invoke-WebRequest -Uri "https://127.0.0.1:8766/taskpane.html" -TimeoutSec 5
+          if ($h.StatusCode -ne 200) { throw "本地面板返回 $($h.StatusCode)" }
+          $m = Invoke-WebRequest -Uri "https://127.0.0.1:8766/manifest.xml" -TimeoutSec 5
+          if ($m.Content -notmatch "127\.0\.0\.1:8766/taskpane\.html") { throw "清单没有指向本地面板" }
+          Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/shutdown" -Method Post -TimeoutSec 3 | Out-Null
+          if (-not $p.WaitForExit(5000)) { throw "shutdown 后后台进程没有退出" }
+          Write-Host "后台模式 OK"
+
       - name: 打包
         shell: pwsh
         run: |
@@ -76,7 +97,6 @@ jobs:
           Copy-Item target/release/camera-renamer.exe out/camera-renamer/
           Copy-Item target/release/ccr.exe out/camera-renamer/
           Copy-Item README.md, LICENSE out/camera-renamer/
-          Copy-Item -Recurse addin out/camera-renamer/addin
           Copy-Item -Recurse docs out/camera-renamer/docs
           Compress-Archive -Path out/camera-renamer -DestinationPath camera-renamer-windows-x64.zip -Force
 

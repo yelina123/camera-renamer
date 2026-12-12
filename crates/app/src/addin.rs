@@ -1,8 +1,9 @@
 //! 把 PowerPoint 插件装到本机。
 //!
-//! 两件事：
+//! 三件事：
 //! 1. 清单（manifest）放进 Office 的侧载目录 —— Office 启动时会扫这个目录
 //! 2. 自签名证书装进「当前用户 → 受信任的根证书颁发机构」—— 插件页面走 https://127.0.0.1
+//! 3. 写 HKCU 的 Run 键让后台服务随 Windows 启动 —— 面板任何时候打开都有人应答
 //!
 //! 都只动当前用户，不需要管理员权限。
 
@@ -70,9 +71,16 @@ pub fn install(port: u16, cert: Option<&std::path::Path>) -> Result<String, Stri
     }
 
     match register_protocol() {
-        Ok(()) => notes.push("已注册 ccr:// 协议：面板可以在程序没开时把它拉起来".into()),
+        Ok(()) => notes.push("已注册 ccr:// 协议：面板可以在服务没起来时把它拉起来".into()),
         Err(e) => notes.push(format!(
             "ccr:// 协议没注册成功（{e}），面板将只能提示手动启动"
+        )),
+    }
+
+    match crate::daemon::set_autostart(true) {
+        Ok(()) => notes.push("已加入开机启动：登录后后台服务自动待命（任务栏不会有窗口）".into()),
+        Err(e) => notes.push(format!(
+            "开机启动没写成功（{e}），下次重启电脑前需要先双击一次程序"
         )),
     }
 
@@ -80,14 +88,15 @@ pub fn install(port: u16, cert: Option<&std::path::Path>) -> Result<String, Stri
     Ok(notes.join("\n"))
 }
 
-/// 注册 `ccr://` 协议：PowerPoint 面板在服务没起来时可以拉起本程序
+/// 注册 `ccr://` 协议：Panel 在服务没起来时可以拉起后台服务
 #[cfg(windows)]
 pub fn register_protocol() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let exe = std::env::current_exe().map_err(|e| format!("找不到程序路径：{e}"))?;
-    let command = format!("\"{}\" \"%1\"", exe.display());
+    // 拉起的是后台模式：只要服务，不开窗口
+    let command = format!("\"{}\" --background \"%1\"", exe.display());
     let key = "HKCU\\Software\\Classes\\ccr";
 
     let run = |args: &[&str]| -> Result<(), String> {

@@ -3,8 +3,8 @@
 插件让 PowerPoint 的「开始」选项卡多出一个按钮：**相机照片工具 → 导入到相机**。
 点它，当前幻灯片逐页导出成 JPG，接续相机已有编号写进存储卡。
 
-> 面板页面托管在 GitHub Pages（`https://yelina123.github.io/camera-renamer/addin/`），
-> 所以首次打开需要联网；程序没开时会用 `ccr://` 自动拉起。图片只在页面和 `127.0.0.1` 之间传输。
+> 面板页面、图标、接口全部编在 `camera-renamer.exe` 里，由本机 `https://127.0.0.1:8766` 派发：
+> 装好之后**完全离线可用**，不访问 GitHub，也不上传任何图片。
 
 ---
 
@@ -14,7 +14,7 @@
 | :-- | :-- |
 | Office | Microsoft 365，或 Office 2021 及以上（需要 PowerPointApi **1.8**，即 `slide.getImageAsBase64`） |
 | 系统 | Windows 10 / 11，桌面版 PowerPoint |
-| 程序 | 装过 `camera-renamer.exe` 并点过一次「安装插件」（它会注册 `ccr://`，面板可自动拉起） |
+| 程序 | 装过 `camera-renamer.exe` 并点过一次「安装插件」（它会写开机启动，登录后后台服务自动待命） |
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
 老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「更多功能 → PPT 文件」选文件，或 `ccr import-ppt`，
@@ -25,16 +25,21 @@
 ## 二、安装
 
 1. 打开 `camera-renamer.exe` → 右上角「设置」→「PowerPoint 插件」。
-2. 确认 **本地服务** 显示「运行中」（`https://127.0.0.1:8766`）。
+2. 确认 **本地服务** 显示「后台服务运行中」（`https://127.0.0.1:8766`）。
 3. 点 **安装插件到 PowerPoint**。
 
-这一步做了三件事，都只影响当前用户，**不需要管理员权限**：
+这一步做了四件事，都只影响当前用户，**不需要管理员权限**：
 
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
 | 写插件清单 | `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef\camera-renamer-addin.xml` | Office 启动时扫这个目录，看到清单就注册加载项 |
 | 信任本地证书 | 「当前用户 → 受信任的根证书颁发机构」 | 插件页面跑在 `https://127.0.0.1:8766`，自签名证书不信任就会被拦 |
-| 注册 `ccr://` 协议 | `HKCU\Software\Classes\ccr` | 程序没开时，面板点「开始导入」可以用它把程序拉起来 |
+| 注册 `ccr://` 协议 | `HKCU\Software\Classes\ccr` | 万一后台服务没起，点链接可以用它把 `--background` 拉起来 |
+| 写开机启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\CameraRenamer` | 登录后就让后台服务待命，面板随时打开都有人应答 |
+
+> 为什么要开机启动：面板本身是从 `127.0.0.1:8766` 加载的。如果服务没跑，页面还没加载出来，
+> 就没有任何 JavaScript 能去拉起它——这是纯离线方案的硬约束。后台进程只挂一个 HTTP 线程，
+> 实测常驻约 6 MB、CPU 基本为 0；不想要就在同一页取消勾选「随 Windows 启动后台服务」。
 
 4. **完全退出 PowerPoint**（包括托盘图标里的后台进程），再打开任意演示文稿。
 5. 「开始」选项卡右侧出现名为 **相机照片工具** 的组，里面是 **导入到相机**。
@@ -81,7 +86,8 @@ certutil -user -addstore Root "$env:USERPROFILE\.camera_renamer\cert.pem"
 
 `camera-renamer.exe` 没开，或 8766 端口被占。
 
-正常情况下不用管：面板会尝试用 `ccr://` 自动拉起程序，并轮询等待 30 秒。如果系统弹窗询问是否打开，选「打开」。
+正常情况下不用管：开机启动会让服务一直在。如果你是手动停掉的服务，打开一次 `camera-renamer.exe`，
+在「设置 → PowerPoint 插件」点「启动后台服务」即可；关掉窗口不影响它。
 
 ```powershell
 # 看端口

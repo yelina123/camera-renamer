@@ -105,6 +105,8 @@ pub struct AddinSettings {
     pub https_port: u16,
     /// 纯 http 端口，给命令行 / 调试用
     pub http_port: u16,
+    /// 随 Windows 启动后台服务（安装插件时自动打开）
+    pub autostart: bool,
 }
 
 impl Default for AddinSettings {
@@ -113,6 +115,7 @@ impl Default for AddinSettings {
             enabled: true,
             https_port: 8766,
             http_port: 8765,
+            autostart: false,
         }
     }
 }
