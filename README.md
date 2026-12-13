@@ -221,9 +221,10 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 </details>
 
 <details>
-<summary><b>PowerPoint 里没看到「相机照片工具」按钮？</b></summary>
+<summary><b>PowerPoint 里找不到「相机照片工具」？</b></summary>
 
-① 程序是否在运行（面板显示「本地服务没有响应」就是没开）；② 是否**完全退出**过 PowerPoint（托盘里也要退）；③ 文件 → 选项 → 信任中心 → 受信任的加载项目录，确认 `%LOCALAPPDATA%\Microsoft\Office\16.0\Wef` 已信任。详见 [docs/addin.md](docs/addin.md)。
+先看程序在不在跑（面板显示「本地服务没有响应」就是没开），再确认 PowerPoint 是**完全退出**后重开的。
+还是找不到，就打开「设置 → PowerPoint 插件 → 诊断」，它会告诉你断在哪一步。详见 [docs/addin.md](docs/addin.md)。
 </details>
 
 <details>
@@ -246,17 +247,11 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
-- **v2.1.2** —— 侧载清单搬出 Office 的 `Wef` 缓存目录（放那里会被清掉，变成「登记还在、文件没了」）；设置页加 **诊断**（逐项列出登记 / 清单 / Wef 缓存 / 策略）和 **清缓存并重装**
-- **v2.1.1** —— 修复「装完在 PowerPoint 里看不到按钮」：补上 Office 侧载表登记（`HKCU\...\Wef\Developer`），并让程序启动时自动补登记
-- **v2.1** —— PPT 插件改成完全离线：面板与图标编进 exe，由 `127.0.0.1` 派发；后台服务独立常驻（约 6 MB）并随 Windows 启动，关窗口不断连；设置页里可启动 / 停止 / 重启后台服务
-- **v2.0** —— Rust 重写（egui + 4 个 crate）；主页收敛成「选照片 → 确认 → 写卡」；新增 PowerPoint 插件与 `ccr import-ppt`；单文件 exe
-- **v1.6** —— 文件夹拖到图标即可一键「排序 → 改名 → 导入相机」；新增 `test_quick.py`
-- **v1.5** —— 名称自然排序修复；相机识别 + 直接导入；每页滚动区、固定底栏
-- **v1.4** —— 去掉独立分隔符，改为写入前缀；新增「从示例文件识别」
-- **v1.3** —— 设置持久化到用户目录
-- **v1.2** —— 新增「批量替换内容」页
-- **v1.1** —— 输出模式、冲突策略、原地重命名两阶段改名
-- **v1.0** —— 文件列表、命名规则、复制到新目录
+- **v2.1.2** —— 修复「装完在 PowerPoint 里找不到插件」：侧载清单搬出 Office 的缓存目录；设置页新增 **诊断**
+- **v2.1** —— 插件完全离线（面板编进 exe，本机 `127.0.0.1` 派发），后台服务独立常驻，关窗口不断连
+- **v2.0** —— Rust 重写（egui + 4 个 crate），主页收敛成「选照片 → 确认 → 写卡」，新增 PPT 插件与 `ccr import-ppt`
+
+更早的版本见 [Releases](https://github.com/yelina123/camera-renamer/releases)。
 
 ## 致谢
 
