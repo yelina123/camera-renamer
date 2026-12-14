@@ -30,6 +30,9 @@ const TASKPANE_JS: &str = include_str!("../../../addin/taskpane.js");
 const TASKPANE_CSS: &str = include_str!("../../../addin/taskpane.css");
 const MANIFEST_TEMPLATE: &str = include_str!("../../../addin/manifest.xml");
 const INDEX_HTML: &str = include_str!("../../../addin/index.html");
+const OFFICE_JS: &[u8] = include_bytes!("../../../addin/office.js");
+const PPT_WIN32_1601_JS: &[u8] = include_bytes!("../../../addin/powerpoint-win32-16.01.js");
+const PPT_WIN32_1600_JS: &[u8] = include_bytes!("../../../addin/powerpoint-win32-16.00.js");
 const ICON_32: &[u8] = include_bytes!("../../../addin/assets/icon-32.png");
 const ICON_80: &[u8] = include_bytes!("../../../addin/assets/icon-80.png");
 
@@ -97,6 +100,9 @@ struct Session {
     slides: Vec<Slide>,
     touched: Instant,
     ext: String,
+    /// Office 2019 路线：正在后台把 pptx 转成图片
+    converting: bool,
+    convert_error: Option<String>,
 }
 
 struct State {
@@ -239,6 +245,14 @@ fn route(
         "/taskpane.html" => return html(200, &with_port(TASKPANE_HTML, port)),
         "/taskpane.js" => return asset("text/javascript; charset=utf-8", TASKPANE_JS.as_bytes()),
         "/taskpane.css" => return asset("text/css; charset=utf-8", TASKPANE_CSS.as_bytes()),
+        // Office.js 及其 PowerPoint 宿主脚本也由本机派发：面板启动不再依赖外网
+        "/office.js" => return asset("text/javascript; charset=utf-8", OFFICE_JS),
+        "/powerpoint-win32-16.01.js" => {
+            return asset("text/javascript; charset=utf-8", PPT_WIN32_1601_JS)
+        }
+        "/powerpoint-win32-16.00.js" => {
+            return asset("text/javascript; charset=utf-8", PPT_WIN32_1600_JS)
+        }
         "/manifest.xml" => {
             return asset_with(
                 "application/xml; charset=utf-8",
@@ -296,6 +310,8 @@ fn api(method: &Method, path: &str, body: &str, state: &Arc<State>) -> Response<
                         "session": id,
                         "target": s.target_label,
                         "received": s.slides.len(),
+                        "converting": s.converting,
+                        "error": s.convert_error,
                     }),
                 )
             }
@@ -303,6 +319,8 @@ fn api(method: &Method, path: &str, body: &str, state: &Arc<State>) -> Response<
         },
 
         (Method::Post, ["sessions", id, "slides"]) => add_slide(id, body, state),
+
+        (Method::Post, ["sessions", id, "pptx"]) => import_pptx(id, body, state),
 
         (Method::Post, ["sessions", id, "commit"]) => commit(id, state),
 
@@ -487,6 +505,8 @@ fn create_session(body: &str, state: &Arc<State>) -> Response<Cursor<Vec<u8>>> {
         slides: Vec::new(),
         touched: Instant::now(),
         ext: ext.clone(),
+        converting: false,
+        convert_error: None,
     };
     state
         .sessions
@@ -511,6 +531,109 @@ fn create_session(body: &str, state: &Arc<State>) -> Response<Cursor<Vec<u8>>> {
             "warnings": warnings,
         }),
     )
+}
+
+/// Office 2019 及更早没有 PowerPointApi 1.8（逐页 `getImageAsBase64`）。
+/// 面板改用 `getFileAsync` 把当前演示文稿整份传过来，由本机 PowerPoint
+/// （或 LibreOffice）转成图片，再并入同一个导入会话。
+fn import_pptx(id: &str, body: &str, state: &Arc<State>) -> Response<Cursor<Vec<u8>>> {
+    let Some(sess) = find(state, id) else {
+        return json(404, json!({"ok": false, "error": "会话不存在或已过期"}));
+    };
+    let v: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return json(
+                400,
+                json!({"ok": false, "error": format!("JSON 解析失败：{e}")}),
+            )
+        }
+    };
+    let data_b64 = v.get("data").and_then(|x| x.as_str()).unwrap_or("");
+    if data_b64.is_empty() {
+        return json(400, json!({"ok": false, "error": "缺少演示文稿数据"}));
+    }
+    let raw = match B64.decode(data_b64) {
+        Ok(b) => b,
+        Err(e) => {
+            return json(
+                400,
+                json!({"ok": false, "error": format!("base64 解码失败：{e}")}),
+            )
+        }
+    };
+    // pptx 是 zip，头两个字节必须是 PK——先挡住明显不对的数据
+    if raw.len() < 4 || &raw[0..2] != b"PK" {
+        return json(
+            400,
+            json!({"ok": false, "error": "收到的不是有效的 pptx 文件"}),
+        );
+    }
+    let width = v
+        .get("width")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(1920)
+        .clamp(320, 3840) as u32;
+
+    let (pptx_path, out_dir) = {
+        let mut s = sess.lock().unwrap();
+        if s.converting {
+            return json(409, json!({"ok": false, "error": "正在转换中，请稍候"}));
+        }
+        s.touched = Instant::now();
+        s.converting = true;
+        s.convert_error = None;
+        (s.tmp_dir.join("source.pptx"), s.tmp_dir.join("pptx"))
+    };
+    if let Err(e) = std::fs::write(&pptx_path, &raw) {
+        if let Ok(mut s) = sess.lock() {
+            s.converting = false;
+            s.convert_error = Some(format!("保存演示文稿失败：{e}"));
+        }
+        return json(500, json!({"ok": false, "error": "保存演示文稿失败"}));
+    }
+
+    let sess2 = sess.clone();
+    std::thread::spawn(move || {
+        let result = ccr_ppt::convert(&pptx_path, &out_dir, width);
+        let mut s = sess2.lock().unwrap();
+        s.touched = Instant::now();
+        match result {
+            Ok(conv) => {
+                let ext = s.ext.clone();
+                let mut count = 0usize;
+                for (idx, path) in conv.files.iter().enumerate() {
+                    let dest = s.tmp_dir.join(format!("slide_{idx:04}{ext}"));
+                    let one = std::fs::read(path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|bytes| write_jpeg(&bytes, &dest));
+                    match one {
+                        Ok(()) => {
+                            s.slides.retain(|sl| sl.index != idx);
+                            s.slides.push(Slide {
+                                index: idx,
+                                path: dest,
+                            });
+                            count += 1;
+                        }
+                        Err(e) => {
+                            s.convert_error = Some(format!("第 {} 张转存失败：{e}", idx + 1));
+                        }
+                    }
+                }
+                if count == 0 && s.convert_error.is_none() {
+                    s.convert_error = Some("没有转换出任何幻灯片".into());
+                }
+            }
+            Err(e) => {
+                s.convert_error = Some(e);
+            }
+        }
+        s.converting = false;
+        s.touched = Instant::now();
+    });
+
+    json(200, json!({"ok": true, "converting": true}))
 }
 
 fn add_slide(id: &str, body: &str, state: &Arc<State>) -> Response<Cursor<Vec<u8>>> {
@@ -614,6 +737,12 @@ fn commit(id: &str, state: &Arc<State>) -> Response<Cursor<Vec<u8>>> {
 
     let (items, names, target_dir, target_label, tmp_dir, conflict) = {
         let s = sess.lock().unwrap();
+        if s.converting {
+            return json(
+                409,
+                json!({"ok": false, "error": "正在转换演示文稿，请稍候"}),
+            );
+        }
         if s.slides.is_empty() {
             return json(400, json!({"ok": false, "error": "还没有收到任何幻灯片"}));
         }

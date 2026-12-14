@@ -102,6 +102,9 @@ const PS_SCRIPT: &str = r#"param(
   [int]$Width = 1920
 )
 $ErrorActionPreference = 'Stop'
+# PowerPoint 只允许一个实例：如果用户正开着 PowerPoint，这里会连到那个实例上。
+# 这种情况下只关掉临时演示文稿，绝不调用 Quit——否则会把用户正在编辑的 PPT 关掉。
+$had = @(Get-Process POWERPNT -ErrorAction SilentlyContinue).Count -gt 0
 $app = $null
 $pres = $null
 try {
@@ -113,7 +116,8 @@ try {
 }
 finally {
   if ($pres -ne $null) { try { $pres.Close() } catch { } }
-  if ($app  -ne $null) { try { $app.Quit()  } catch { } }
+  if (-not $had -and $app -ne $null) { try { $app.Quit() } catch { } }
+  if ($app -ne $null) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($app) | Out-Null } catch { } }
 }
 "#;
 

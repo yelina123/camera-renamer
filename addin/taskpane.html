@@ -2,10 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>导入到相机</title>
   <link rel="stylesheet" href="taskpane.css" />
-  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <!-- 本地服务派发（同源）：断网也能初始化 Office，不再依赖 CDN -->
+  <script src="/office.js"></script>
 </head>
 <body>
   <header class="bar">
@@ -47,7 +49,7 @@
     <section id="optCard" class="card hidden">
       <h2>导入设置</h2>
 
-      <label class="field">
+      <label class="field" id="scopeField">
         <span>范围</span>
         <select id="scope">
           <option value="all" selected>全部幻灯片</option>
@@ -89,11 +91,11 @@
       <button id="again" class="btn ghost">再导入一次</button>
     </section>
 
-    <!-- 旧版 Office 的退路 -->
+    <!-- 旧版 Office 的通道 -->
     <section id="legacyCard" class="card hidden">
-      <h2 class="warn">当前 Office 版本不支持逐页导出图片</h2>
-      <p>需要 <b>Microsoft 365</b> 或 Office 2021 及以上（PowerPointApi 1.8）。</p>
-      <p>退路：在 <b>相机照片工具</b> 主界面用「PPT 导入」选择这个文件，由桌面程序调用本机 PowerPoint 导出。</p>
+      <h2 class="warn">当前 Office 版本改用桌面引擎导出</h2>
+      <p>Office 2019 及更早没有 <b>PowerPointApi 1.8</b> 的逐页取图接口。不要紧：点下方「开始导入」，会把当前演示文稿交给本机 PowerPoint 转成图片再写卡，结果完全一样。</p>
+      <p class="hint">转换期间画面会短暂闪动属正常。演示文稿若有未保存的改动，建议先保存一次；本机需要装有桌面版 PowerPoint（或 LibreOffice）。</p>
       <p class="hint" id="legacyPath"></p>
     </section>
 

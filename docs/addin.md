@@ -12,13 +12,17 @@
 
 | 项目 | 要求 |
 | :-- | :-- |
-| Office | Microsoft 365，或 Office 2021 及以上（需要 PowerPointApi **1.8**，即 `slide.getImageAsBase64`） |
+| Office | **Microsoft 365 / Office 2021 及以上**：逐页导出（PowerPointApi 1.8，`slide.getImageAsBase64`）<br>**Office 2016 / 2019**：自动改走 `getFileAsync` + 本机 PowerPoint 转换，按钮和流程一样 |
 | 系统 | Windows 10 / 11，桌面版 PowerPoint |
 | 程序 | 装过 `camera-renamer.exe` 并点过一次「安装插件」（它会写开机启动，登录后后台服务自动待命） |
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
-老版本 Office 没有 1.8 也能用，只是走另一条路：程序里「更多功能 → PPT 文件」选文件，或 `ccr import-ppt`，
-由桌面程序调用本机 PowerPoint 的 COM 接口导出（再不行退到 LibreOffice + pdftoppm）。
+两条路都跑在本机，断网也能用（`office.js` 和 PowerPoint 宿主脚本也由 `127.0.0.1:8766` 派发）。
+
+> **Office 2019 的坑**：批量授权版的 WebView 固定是 IE11（Trident），只认 ES5。
+> 面板脚本因此全部按 ES5 写（无 `async`/`await`、无 `fetch`、无 CSS 变量），CI 用 `acorn --ecma5` 卡住。
+> 另外它没有 PowerPointApi 1.8，所以点「开始导入」会先 `getFileAsync` 取当前 pptx，
+> 再交给本机 PowerPoint COM 导出（失败退 LibreOffice + pdftoppm）。
 
 ---
 
@@ -152,9 +156,15 @@ curl.exe http://127.0.0.1:8765/api/health
 </details>
 
 <details>
-<summary><b>提示「当前 Office 版本不支持逐页导出图片」</b></summary>
+<summary><b>Office 2019 / 更老的版本怎么工作？</b></summary>
 
-缺少 PowerPointApi 1.8。升级到 Microsoft 365，或改用「更多功能 → PPT 文件 → 选择 pptx」（走本机 PowerPoint COM）。
+面板打开后如果顶部出现「当前 Office 版本改用桌面引擎导出」，说明缺少 PowerPointApi 1.8，
+此时点「开始导入」走的是：`getFileAsync` 取当前 pptx → 本机 PowerPoint COM 转图片 → 写卡。
+转换期间本机 PowerPoint 会短暂被调用（若你正开着 PowerPoint，只会关闭临时文稿，不会关你的窗口）。
+若本机没有桌面 PowerPoint，会退到 LibreOffice + pdftoppm。
+
+如果面板只显示标题和一个灰点，多半是脚本没跑起来：底部版本号不会出来。
+现在的面板脚本已兼容 IE11；若仍遇到，把离线提示里的「引擎」字样发给维护者。
 </details>
 
 <details>
@@ -177,6 +187,7 @@ curl.exe http://127.0.0.1:8765/api/health
 | GET | `/api/cameras` | 相机列表：靶目录、前缀、位数、已有张数、下一张名字 |
 | POST | `/api/sessions` | 开一次导入会话。`{mode:"camera"\|"folder", dir, conflict:0\|1\|2, expected}` |
 | POST | `/api/sessions/{id}/slides` | 传一页：`{index:0, data:"<base64 PNG 或 JPEG>"}`，服务端转 JPG |
+| POST | `/api/sessions/{id}/pptx` | 旧版 Office 通道：`{data:"<base64 pptx>", width}`，后台转换，轮询 `GET /api/sessions/{id}` 的 `converting/error/received` |
 | POST | `/api/sessions/{id}/commit` | 落盘，返回 `imported / skipped / failed / first / last` |
 | DELETE | `/api/sessions/{id}` | 丢弃会话，清理临时文件 |
 

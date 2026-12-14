@@ -86,7 +86,7 @@ slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
 
 **为什么绕这一圈？** Office 加载项跑在沙箱里，碰不到磁盘；`getImageAsBase64()` 又是 PowerPoint 自己渲染的，字体、SmartArt、动画初始状态全都对——比任何第三方 pptx 渲染器都准。所以让页面取图，让本地服务落盘。
 
-老版本 Office 没有 PowerPointApi 1.8 也不耽误：「更多功能 → PPT 文件」可以选一个 pptx，由桌面程序调用本机 PowerPoint 导出（失败再退 LibreOffice），或命令行 `ccr import-ppt`。
+老版本 Office（2016 / 2019）没有 PowerPointApi 1.8 也不耽误：面板里点「开始导入」会自动改用 `getFileAsync` 取当前 pptx，再由本机 PowerPoint 导出；桌面「更多功能 → PPT 文件」与命令行 `ccr import-ppt` 也仍然可用。
 
 **装好之后完全离线可用**：面板页面、图标、接口全在 exe 里，由 `127.0.0.1:8766` 派发，不连 GitHub、不连任何服务器。唯一的前提是后台服务在跑——安装时已写进开机启动（`HKCU\...\Run`），登录后来就在。关掉设置窗口、关掉主界面都不影响它；后台常驻约 6 MB、CPU 基本为 0。想手动停掉，就在「设置 → PowerPoint 插件」点「停止后台服务」。
 
@@ -247,6 +247,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.1.3** —— 兼容 Office 2019：面板脚本改纯 ES5（IE11 引擎可跑）；没有 PowerPointApi 1.8 时自动改用本机 PowerPoint 转换；`office.js` 也改由本机派发，真正离线
 - **v2.1.2** —— 修复「装完在 PowerPoint 里找不到插件」：侧载清单搬出 Office 的缓存目录；设置页新增 **诊断**
 - **v2.1** —— 插件完全离线（面板编进 exe，本机 `127.0.0.1` 派发），后台服务独立常驻，关窗口不断连
 - **v2.0** —— Rust 重写（egui + 4 个 crate），主页收敛成「选照片 → 确认 → 写卡」，新增 PPT 插件与 `ccr import-ppt`

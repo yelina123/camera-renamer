@@ -20,6 +20,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: 检查面板脚本兼容 IE11（ES5）
+        run: npx --yes acorn@8 --ecma5 addin/taskpane.js > /dev/null
+
       - name: 安装 GUI 构建依赖
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libgl1-mesa-dev
 
@@ -86,6 +89,10 @@ jobs:
           if ($h.StatusCode -ne 200) { throw "本地面板返回 $($h.StatusCode)" }
           $m = Invoke-WebRequest -Uri "https://127.0.0.1:8766/manifest.xml" -TimeoutSec 5 -SkipCertificateCheck
           if ($m.Content -notmatch "127\.0\.0\.1:8766/taskpane\.html") { throw "清单没有指向本地面板" }
+          $o = Invoke-WebRequest -Uri "https://127.0.0.1:8766/office.js" -TimeoutSec 5 -SkipCertificateCheck
+          if ($o.StatusCode -ne 200) { throw "本地 office.js 返回 $($o.StatusCode)" }
+          $pj = Invoke-WebRequest -Uri "https://127.0.0.1:8766/powerpoint-win32-16.01.js" -TimeoutSec 5 -SkipCertificateCheck
+          if ($pj.StatusCode -ne 200) { throw "本地 PowerPoint 宿主脚本返回 $($pj.StatusCode)" }
           Invoke-RestMethod -Uri "http://127.0.0.1:8765/api/shutdown" -Method Post -TimeoutSec 3 | Out-Null
           if (-not $p.WaitForExit(5000)) { throw "shutdown 后后台进程没有退出" }
           Write-Host "后台模式 OK"
