@@ -30,9 +30,18 @@ pub fn ext_with_dot(path: &Path) -> String {
     }
 }
 
+/// 认得的 PowerPoint 文件扩展名（小写、不含点）。
+pub const PPT_EXTS: &[&str] = &["ppt", "pptx", "pptm", "pps", "ppsx"];
+
 pub fn is_image(path: &Path) -> bool {
     let e = ext_lower(path);
     !e.is_empty() && IMAGE_EXTS.contains(&e.as_str())
+}
+
+/// 判断路径是不是 PowerPoint 文件（拖到快捷方式上时直接走 PPT 导入）。
+pub fn is_ppt(path: &Path) -> bool {
+    let e = ext_lower(path);
+    !e.is_empty() && PPT_EXTS.contains(&e.as_str())
 }
 
 /// 判断一个带点扩展名（大小写不限）是不是图片。
@@ -454,5 +463,14 @@ mod tests {
         assert!(is_image(Path::new("a.cr3")));
         assert!(!is_image(Path::new("a.txt")));
         assert!(!is_image(Path::new("a")));
+    }
+
+    #[test]
+    fn ppt_extensions() {
+        assert!(is_ppt(Path::new("D:\\课件\\幻灯片.PPTX")));
+        assert!(is_ppt(Path::new("a.ppt")));
+        assert!(is_ppt(Path::new("a.ppsx")));
+        assert!(!is_ppt(Path::new("a.jpg")));
+        assert!(!is_ppt(Path::new("pptx")));
     }
 }

@@ -8,7 +8,7 @@ use egui_extras::{Column, TableBuilder};
 use ccr_core::camera::{drive_roots, scan_cameras, CameraInfo};
 use ccr_core::fsutil::human_size;
 use ccr_core::importer::{collect_images, plan_names};
-use ccr_core::naming::{add_paths, detect_from_filename, sort_items, Rule, SortKey};
+use ccr_core::naming::{add_paths, detect_from_filename, is_ppt, sort_items, Rule, SortKey};
 use ccr_core::settings::{OutMode, Settings};
 
 use super::theme::*;
@@ -1103,7 +1103,7 @@ impl App {
         card(ui, |ui| {
             ui.label(section("单独导一个 pptx"));
             ui.label(dim(
-                "不想装插件也行：选一个 pptx，程序会调用本机 PowerPoint（或 LibreOffice）把幻灯片转成 JPG，再接续编号写卡。",
+                "不想装插件也行：选一个 pptx，程序会调用本机 PowerPoint（或 LibreOffice）把幻灯片转成 JPG，再接续编号写卡。也可以直接把 pptx 拖到程序或桌面快捷方式上，自动开始导入。",
             ));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -1447,6 +1447,15 @@ impl App {
     // 拖拽
     // ==================================================================
     pub fn on_drop(&mut self, paths: Vec<PathBuf>) {
+        let ppts: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| p.is_file() && is_ppt(p))
+            .cloned()
+            .collect();
+        if !ppts.is_empty() {
+            self.import_ppt_drop(ppts);
+            return;
+        }
         let (files, _skipped) = collect_images(&paths);
         if files.is_empty() {
             self.toast("拖进来的内容里没有图片", true);

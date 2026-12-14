@@ -18,6 +18,7 @@
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
 两条路都跑在本机，断网也能用（`office.js` 和 PowerPoint 宿主脚本也由 `127.0.0.1:8766` 派发）。
+也可以跳过插件，直接在程序里选文件，或把 pptx 拖到程序 / 桌面快捷方式上，走本机 PowerPoint COM 导出。
 
 > **Office 2019 的坑**：批量授权版的 WebView 固定是 IE11（Trident），只认 ES5。
 > 面板脚本因此全部按 ES5 写（无 `async`/`await`、无 `fetch`、无 CSS 变量），CI 用 `acorn --ecma5` 卡住。

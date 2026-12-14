@@ -10,7 +10,7 @@ use egui::{Align, Color32, Layout, RichText, Rounding};
 
 use ccr_core::camera::{scan_cameras, CameraInfo};
 use ccr_core::importer::{collect_images, plan_names, Conflict, ReplaceReport, Report};
-use ccr_core::naming::{sort_items, FileItem, Rule, SortKey};
+use ccr_core::naming::{is_ppt, sort_items, FileItem, Rule, SortKey};
 use ccr_core::quick::{plan_quick, quick_message, QuickPlan};
 use ccr_core::settings::{load as load_settings, OutMode, OutSettings, Settings};
 
@@ -296,7 +296,18 @@ impl App {
         }
     }
 
-    fn preload(&mut self, paths: Vec<PathBuf>) {        match plan_quick(&paths) {
+    fn preload(&mut self, paths: Vec<PathBuf>) {
+        // 拖进来的 PPT：不当作图片处理，直接切到 PPT 导入页并开始转换写卡
+        let ppts: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| p.is_file() && is_ppt(p))
+            .cloned()
+            .collect();
+        if !ppts.is_empty() {
+            self.import_ppt_drop(ppts);
+            return;
+        }
+        match plan_quick(&paths) {
             Ok(plan) => {
                 let body = quick_message(&plan);
                 self.dialog = Some(Dialog {
@@ -684,6 +695,45 @@ impl App {
             let _ = tx.send(Msg::ReplaceDone(rep));
             ctx.request_repaint();
         });
+    }
+
+    /// 拖入 PPT（快捷方式参数或窗口内拖放）时：切到 PPT 页，能识别到相机就直接开始导入。
+    pub fn import_ppt_drop(&mut self, ppts: Vec<PathBuf>) {
+        let Some(first) = ppts.first().cloned() else {
+            return;
+        };
+        let name = first
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        self.page = Page::Ppt;
+        self.ppt_path = Some(first.clone());
+
+        // 启动时的异步扫描可能还没回来，这里同步扫一次，避免误报「未检测到相机」
+        if self.cameras.is_empty() {
+            self.cameras = scan_cameras(None);
+            self.scanning = false;
+        }
+        if self.cameras.is_empty() {
+            let extra = if ppts.len() > 1 {
+                "（一次只导一个 PPT，已选第一个）"
+            } else {
+                ""
+            };
+            self.toast(
+                format!("未检测到相机：插卡后点「转换并导入相机」{extra}"),
+                true,
+            );
+            return;
+        }
+        let folder = self.cameras[0].folder.clone();
+        let extra = if ppts.len() > 1 {
+            "（一次只导一个 PPT，已选第一个）"
+        } else {
+            ""
+        };
+        self.toast(format!("正在导入「{name}」到 {folder}…{extra}"), false);
+        self.import_ppt(first);
     }
 
     pub fn import_ppt(&mut self, path: PathBuf) {
