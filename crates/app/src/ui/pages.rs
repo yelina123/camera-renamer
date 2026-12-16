@@ -1245,9 +1245,72 @@ impl App {
         let daemon = self.daemon.clone();
         let attached = self.daemon_attached;
         let up = daemon.as_ref().map(|d| d.ok()).unwrap_or(false);
+        let com = crate::addin::com_installed();
 
+        // 主方案：COM 加载项，功能区里常驻的独立选项卡
         card(ui, |ui| {
-            ui.label(section("本地服务"));
+            ui.horizontal(|ui| {
+                ui.label(section("PowerPoint 独立选项卡"));
+                ui.add_space(8.0);
+                if com {
+                    status_dot(ui, OK, "已安装");
+                } else {
+                    status_dot(ui, DIM, "未安装");
+                }
+            });
+            ui.add_space(4.0);
+            ui.label(dim(
+                "装好后，PowerPoint 功能区顶部会多出一个常驻的「相机照片工具」选项卡，不用再进「开始 → 加载项」里找。Office 2016 / 2019 / 2021 / 365 都支持，完全离线。",
+            ));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let label = if com {
+                    "更新 / 修复插件"
+                } else {
+                    "安装插件到 PowerPoint"
+                };
+                if primary(ui, label).clicked() {
+                    self.install_addin();
+                }
+                if com && secondary(ui, "卸载插件").clicked() {
+                    self.dialog = Some(Dialog {
+                        title: "卸载 PowerPoint 插件？".into(),
+                        body: "会删掉功能区里的「相机照片工具」选项卡（只动当前用户的注册表登记与插件 DLL，不影响主程序和相机导入）。\n\n重启 PowerPoint 后生效。".into(),
+                        yes: "卸载".into(),
+                        cancel: Some("取消".into()),
+                        action: Action::UninstallAddin,
+                        danger: true,
+                    });
+                }
+                if secondary(ui, "诊断").clicked() {
+                    let port = self.settings.addin.https_port;
+                    self.addin_note = Some(crate::addin::diagnose(port));
+                }
+            });
+            if let Some(note) = &self.addin_note {
+                ui.add_space(6.0);
+                ui.label(RichText::new(note).size(12.0).color(DIM));
+            }
+        });
+
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            ui.label(section("怎么用"));
+            ui.add_space(4.0);
+            for step in [
+                "1. 点上面的「安装插件到 PowerPoint」，然后完全退出 PowerPoint 再打开（任务管理器里确认 POWERPNT.EXE 没了）。",
+                "2. 功能区顶部出现「相机照片工具」选项卡，点「导入当前演示文稿」。",
+                "3. 主程序会自动把当前文稿（含未保存的修改）转成 JPG，接续相机编号写卡；也可以继续用桌面快捷方式拖 pptx。",
+                "4. 没出现就点「诊断」：里面会列出 COM 插件是否登记、DLL 是否存在、LoadBehavior 是否为 3。",
+            ] {
+                ui.label(dim(step));
+                ui.add_space(3.0);
+            }
+        });
+
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            ui.label(section("旧版网页面板 · 本地服务（备用）"));
             ui.add_space(4.0);
             match &daemon {
                 Some(d) if d.ok() => {
@@ -1264,7 +1327,7 @@ impl App {
                     });
                     ui.add_space(4.0);
                     ui.label(dim(
-                        "后台进程托管：关掉这个窗口它也不会停，PowerPoint 随时能用。",
+                        "后台进程托管：关掉这个窗口它也不会停。独立选项卡插件直接调主程序，不依赖这个服务；只有旧版网页面板还需要它。",
                     ));
                     ui.add_space(6.0);
                     if link(ui, "在浏览器里打开面板自检").clicked() {
@@ -1293,18 +1356,11 @@ impl App {
 
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if primary(ui, "安装插件到 PowerPoint").clicked() {
-                    self.install_addin();
-                }
-                if secondary(ui, "诊断").clicked() {
-                    let port = self.settings.addin.https_port;
-                    self.addin_note = Some(crate::addin::diagnose(port));
-                }
                 if up {
                     if secondary(ui, "停止后台服务").clicked() {
                         self.dialog = Some(Dialog {
                             title: "停止后台服务？".into(),
-                            body: "停止后 PowerPoint 面板会连不上，直到你下次启动程序。\n已经导入到卡里的文件不受影响。"
+                            body: "停止后旧版网页面板会连不上，直到你下次启动程序。\n已经导入到卡里的文件不受影响。"
                                 .into(),
                             yes: "停止".into(),
                             cancel: Some("取消".into()),
@@ -1317,17 +1373,17 @@ impl App {
                         self.restart_background();
                         self.toast("正在重启后台服务…", false);
                     }
+                    ui.add_space(6.0);
                 } else if secondary(ui, "启动后台服务").clicked() {
                     self.start_daemon();
                 }
+                if link(ui, "安装旧版网页面板（备用）").clicked() {
+                    self.install_legacy_addin();
+                }
             });
-            if let Some(note) = &self.addin_note {
-                ui.add_space(6.0);
-                ui.label(RichText::new(note).size(12.0).color(DIM));
-            }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label(dim("装完还是没出现？"));
+                ui.label(dim("旧版网页面板装完没出现？"));
                 if link(ui, "清缓存并重装").clicked() {
                     self.dialog = Some(Dialog {
                         title: "清空 Office 加载项缓存？".into(),
@@ -1375,15 +1431,15 @@ impl App {
             }
             ui.add_space(4.0);
             ui.label(dim(
-                "勾上后，登录 Windows 就在后台待命：没有窗口、不占 CPU，PowerPoint 面板随时可用。取消后要手动双击程序。",
+                "旧版网页面板需要它；独立选项卡插件不需要常驻服务。勾上后登录 Windows 就在后台待命，不占 CPU。",
             ));
         });
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            ui.label(section("端口"));
+            ui.label(section("端口（旧版网页面板用）"));
             ui.label(dim(
-                "一般不用改。改完要重启服务，并重新安装一次插件清单（清单里写死了地址）。",
+                "一般不用改。改完要重启服务，并重新安装一次旧版网页面板清单（清单里写死了地址）。",
             ));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
@@ -1402,22 +1458,7 @@ impl App {
                 self.split_settings();
                 let _ = self.settings.save();
                 self.restart_background();
-                self.toast("服务已重启，端口变更后请重装插件清单", false);
-            }
-        });
-
-        ui.add_space(10.0);
-        card(ui, |ui| {
-            ui.label(section("怎么用"));
-            ui.add_space(4.0);
-            for step in [
-                "1. 点上面的「安装插件到 PowerPoint」：清单进 Office 侧载目录、证书进当前用户信任区、注册 ccr:// 协议、写开机启动。",
-                "2. 完全退出 PowerPoint，再重新打开一份演示文稿。",
-                "3. 「开始」选项卡右侧出现「相机照片工具 → 导入到相机」。",
-                "4. 之后全程不用联网：面板和接口都在本机 127.0.0.1，插着相机点「一键导入」就行。",
-            ] {
-                ui.label(dim(step));
-                ui.add_space(3.0);
+                self.toast("服务已重启，端口变更后请重装旧版网页面板清单", false);
             }
         });
     }
@@ -1537,8 +1578,22 @@ fn empty_state(ui: &mut egui::Ui, text: &str) {
 }
 
 impl App {
-    /// 把插件清单塞进 Office 的侧载目录，并把本地证书装进当前用户信任区
+    /// 安装 / 更新独立选项卡 COM 加载项：只写当前用户注册表和 DLL，不需要后台服务或证书。
     pub fn install_addin(&mut self) {
+        match crate::addin::install_com() {
+            Ok(msg) => {
+                self.addin_note = Some(msg);
+                self.toast("插件已安装，重启 PowerPoint 生效", false);
+            }
+            Err(e) => {
+                self.addin_note = Some(e.clone());
+                self.toast(format!("安装失败：{e}"), true);
+            }
+        }
+    }
+
+    /// 旧版网页面板（备用）：把清单塞进 Office 侧载目录，并把本地证书装进当前用户信任区
+    pub fn install_legacy_addin(&mut self) {
         let Some(daemon) = self.daemon.clone() else {
             self.toast("本地服务还没起来", true);
             return;

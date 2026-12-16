@@ -76,6 +76,7 @@ pub enum Action {
     Replace,
     StopBackground,
     ReinstallAddin,
+    UninstallAddin,
     None,
 }
 
@@ -182,14 +183,22 @@ impl App {
         };
 
         #[cfg(windows)]
+        {
+            let _ = crate::addin::sync_com_exe_path();
+            if let Some(note) = crate::addin::refresh_com_if_installed() {
+                app.addin_note = Some(note);
+            }
+        }
+
+        #[cfg(windows)]
         if app.settings.addin.enabled {
             let _ = crate::addin::register_protocol();
         }
 
-        // 升级自愈：装过插件（开机启动开着）但 Office 侧载表里没有登记项，
-        // 说明是老版本留下的半成品，补一次，不用用户再点安装。
+        // 升级自愈：旧版网页面板装过插件（开机启动开着）但侧载登记丢了，补一次。
+        // 已切到 COM 独立选项卡时不再自动补旧登记，避免「加载项」菜单里又冒出来。
         #[cfg(windows)]
-        if app.settings.addin.autostart {
+        if app.settings.addin.autostart && !crate::addin::com_installed() {
             let port = app.settings.addin.https_port;
             if let Some(note) = crate::addin::repair_if_needed(port) {
                 app.addin_note = Some(note);
@@ -970,10 +979,20 @@ impl App {
                     Action::StopBackground => self.stop_background(),
                     Action::ReinstallAddin => match crate::addin::clear_cache() {
                         Ok(()) => {
-                            self.install_addin();
-                            self.toast("缓存已清空，插件重新登记完成；打开 PowerPoint 看看", false);
+                            self.install_legacy_addin();
+                            self.toast("缓存已清空，旧版网页面板重新登记完成；打开 PowerPoint 看看", false);
                         }
                         Err(e) => self.toast(e, true),
+                    },
+                    Action::UninstallAddin => match crate::addin::uninstall_com() {
+                        Ok(msg) => {
+                            self.addin_note = Some(msg);
+                            self.toast("已卸载 PowerPoint 插件", false);
+                        }
+                        Err(e) => {
+                            self.addin_note = Some(e.clone());
+                            self.toast(format!("卸载失败：{e}"), true);
+                        }
                     },
                     Action::None => {}
                 }

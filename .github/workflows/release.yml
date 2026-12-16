@@ -19,6 +19,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: 编译 PowerPoint COM 加载项（C#）
+        run: |
+          dotnet build addin-com/CameraRenamer.AddIn.csproj -c Release -o addin-com/out
+          Copy-Item addin-com/out/CameraRenamer.AddIn.dll crates/app/assets/CameraRenamer.AddIn.dll
+
       - name: 构建
         run: cargo build --release --workspace
 
@@ -38,10 +43,12 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.2.0 —— PPT 拖到快捷方式直接导入。
+            相机照片工具 v2.3.0 —— 独立选项卡插件，不用再从「加载项」里找。
 
-            - 把 `.pptx` / `.ppt` 文件拖到程序或桌面快捷方式上，直接调用本机 PowerPoint 转成 JPG 并接着相机编号写卡，不用再手动导图
-            - 转换在后台完成：不弹出 PowerPoint 窗口；如果你已经开着 PowerPoint，只处理隐藏副本，不会关掉你正在编辑的文稿
-            - 没插相机时打开 PPT 导入页并保留已选文件，插卡后点「转换并导入相机」即可
-            - 其余不变：插件面板离线可用，`127.0.0.1` 本机派发
-            - 说明见 [README](https://github.com/yelina123/camera-renamer#readme)
+            - PowerPoint 功能区顶部新增常驻的 **「相机照片工具」选项卡**（COM 加载项），提供「导入当前演示文稿」和「打开工具」两个按钮
+            - 支持 Office 2016 / 2019 / 2021 / 365，不依赖 WebView / IE11 / 证书 / 后台服务；批量授权版 Office 2019 也能显示
+            - 点击导入会先另存临时副本（包含未保存的修改），再复用现有 PPT 转图写卡流程，原文件不动
+            - 安装仍在「设置 → PowerPoint 插件」一键完成（只写当前用户注册表，无需管理员）；新增「卸载插件」
+            - **图标已打包进 exe**：资源管理器、任务栏、快捷方式默认显示高清图标，窗口图标同步更新
+            - 旧版网页面板保留为备用入口；升级后请在设置里点一次「更新 / 修复插件」并重启 PowerPoint
+            - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)

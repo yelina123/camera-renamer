@@ -23,6 +23,9 @@ jobs:
       - name: 检查面板脚本兼容 IE11（ES5）
         run: npx --yes acorn@8 --ecma5 addin/taskpane.js > /dev/null
 
+      - name: 编译 PowerPoint COM 加载项（C#）
+        run: dotnet build addin-com/CameraRenamer.AddIn.csproj -c Release -o addin-com/out
+
       - name: 安装 GUI 构建依赖
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libgl1-mesa-dev
 
@@ -42,6 +45,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: 编译 PowerPoint COM 加载项（C#）
+        run: |
+          dotnet build addin-com/CameraRenamer.AddIn.csproj -c Release -o addin-com/out
+          Copy-Item addin-com/out/CameraRenamer.AddIn.dll crates/app/assets/CameraRenamer.AddIn.dll
+
       - name: 构建
         run: cargo build --release --workspace
 
@@ -54,6 +62,41 @@ jobs:
             $mb = (Get-Item $p).Length / 1MB
             Write-Host ("{0}: {1:N1} MB" -f $exe, $mb)
           }
+
+      - name: 校验 exe 图标资源
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $exe = (Resolve-Path ".\target\release\camera-renamer.exe").Path
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
+          if ($null -eq $icon) { throw "exe 没有图标资源" }
+          $bmp = $icon.ToBitmap()
+          $px = $bmp.GetPixel([int]($bmp.Width / 2), [int]($bmp.Height * 0.15))
+          Write-Host "exe 图标像素: R=$($px.R) G=$($px.G) B=$($px.B)"
+          if (-not ($px.B -gt 150 -and $px.R -lt 80)) { throw "exe 图标不是蓝色相机图标" }
+
+      - name: 验证 COM 加载项安装
+        shell: pwsh
+        run: |
+          $ccr = ".\target\release\ccr.exe"
+          & $ccr addin com-install
+          if ($LASTEXITCODE -ne 0) { throw "com-install 失败" }
+          $dll = Join-Path $env:LOCALAPPDATA "camera-renamer\addin\CameraRenamer.AddIn.dll"
+          if (-not (Test-Path $dll)) { throw "没有写出 DLL: $dll" }
+          if ((Get-Item $dll).Length -lt 4096) { throw "DLL 大小异常" }
+          $key = "HKCU:\Software\Microsoft\Office\16.0\PowerPoint\Addins\CameraRenamer.AddIn"
+          $item = Get-ItemProperty -Path $key -ErrorAction Stop
+          if ($item.LoadBehavior -ne 3) { throw "LoadBehavior 应为 3，实际 $($item.LoadBehavior)" }
+          $clsid = "HKCU:\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32"
+          $inproc = Get-Item $clsid -ErrorAction Stop
+          if ($inproc.GetValue("") -ne "mscoree.dll") { throw "InprocServer32 默认值不对" }
+          if ($inproc.GetValue("Assembly") -notmatch "CameraRenamer.AddIn") { throw "Assembly 登记不对" }
+          $out = & $ccr addin com-status
+          if ($out -notmatch "已安装") { throw "com-status 未显示已安装: $out" }
+          & $ccr addin com-uninstall
+          if (Test-Path $dll) { throw "com-uninstall 没有删除 DLL" }
+          if (Test-Path $key) { throw "com-uninstall 没有删除 Addins 登记" }
+          Write-Host "COM 加载项安装/卸载 OK"
 
       - name: 验证拖拽启动参数
         shell: pwsh

@@ -270,6 +270,37 @@ pub fn import_ppt(pptx: &str, width: u32, out: Option<&str>, yes: bool, conflict
 
 pub fn addin(sub: Option<&str>, port: u16) -> i32 {
     match sub {
+        Some("com-install") => match crate::addin::install_com() {
+            Ok(msg) => {
+                println!("{msg}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
+        Some("com-uninstall") => match crate::addin::uninstall_com() {
+            Ok(msg) => {
+                println!("{msg}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
+        Some("com-status") => {
+            println!(
+                "COM 加载项：{}",
+                if crate::addin::com_installed() {
+                    "已安装"
+                } else {
+                    "未安装"
+                }
+            );
+            0
+        }
         Some("install") => match crate::addin::install(port, Some(&ccr_service::cert::cert_path()))
         {
             Ok(msg) => {
@@ -295,7 +326,7 @@ pub fn addin(sub: Option<&str>, port: u16) -> i32 {
             }
         }
         _ => {
-            println!("用法：ccr addin install|manifest");
+            println!("用法：ccr addin com-install|com-uninstall|com-status|install|manifest");
             2
         }
     }
@@ -325,7 +356,8 @@ pub fn help() {
              (--out 目录 | --inplace | --camera) [--conflict skip|overwrite|abort]
   ccr import-ppt <文件.pptx> [--width 1920] [--out 目录] [--yes]
   ccr serve [--https 8766] [--http 8765]  只跑本地服务（PPT 插件用）
-  ccr addin install|manifest            装 / 导出 PowerPoint 插件清单
+  ccr addin com-install|com-uninstall|com-status  装/卸独立选项卡 COM 插件
+  ccr addin install|manifest            旧版网页面板：侧载 / 导出清单
 
 界面里能做的事，命令行都能做；逻辑是同一份。"#,
         ccr_core::APP_VERSION

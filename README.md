@@ -57,7 +57,7 @@ v2.0 换掉的不只是语言：
 | 能力 | 说明 |
 | :-- | :-- |
 | 🖱️ **拖拽启动** | 文件夹拖到 exe / 快捷方式上自动导入照片；`ppt` / `pptx` 拖上去直接转图写卡 |
-| 📊 **PPT 插件** | PowerPoint「开始」选项卡里多一个「导入到相机」，整份演示文稿逐页写卡 |
+| 📊 **PPT 插件** | PowerPoint 功能区顶部常驻「相机照片工具」独立选项卡，点「导入当前演示文稿」整份逐页写卡 |
 | 🔢 **自然排序** | 按数字大小而非字典序：`1 → 2 → 3 → 10 → 11`；也能按时间、大小排 |
 | 🏷️ **命名规则** | 前缀、起止号、补零位数、固定后缀、强制扩展名，实时预览新名字 |
 | 🔍 **从示例识别** | 挑一张卡里已有的照片，自动反解出前缀、位数和起始号 |
@@ -70,27 +70,28 @@ v2.0 换掉的不只是语言：
 
 演示文稿在电脑上，照片只能靠截图？现在点一下按钮，幻灯片直接变成相机里的照片。
 
-1. **装一次**：程序 → 「设置」→「PowerPoint 插件」→「安装插件到 PowerPoint」。只动当前用户，不需要管理员。这一步会顺手把后台服务加进开机启动。
-2. **重启 PowerPoint**，「开始」选项卡右侧出现 **相机照片工具 → 导入到相机**。
-3. 面板里选范围、图片宽度、同名处理 —— 点「开始导入」。程序没开也不要紧：后台服务登录后就在待命，直接能用。
-4. 进度条走完，卡里就多出 `IMG_0149.JPG`、`IMG_0150.JPG`……
+1. **装一次**：程序 → 「设置」→「PowerPoint 插件」→「安装插件到 PowerPoint」。只动当前用户，不需要管理员。
+2. **完全退出 PowerPoint 再打开**：功能区顶部出现常驻的 **「相机照片工具」选项卡**，里面是「导入当前演示文稿」和「打开工具」。
+3. 点「导入当前演示文稿」：程序会把当前文稿（含未保存的修改）另存一份临时副本，转成 JPG 后接续相机编号写卡，原文件不动。
+4. 进度走完，卡里就多出 `IMG_0149.JPG`、`IMG_0150.JPG`……
+
+`jpg` / `pptx` 也仍然可以直接拖到程序或桌面快捷方式上导入；命令行 `ccr import-ppt` 同样可用。
 
 ```text
-PowerPoint（任务窗格）                  后台服务（camera-renamer.exe --background）
-────────────────────                  ─────────────────────────────────────
-slide.getImageAsBase64()  ──PNG──▶    https://127.0.0.1:8766
-  （PowerPointApi 1.8）                  ├─ 转 JPG（透明铺白，质量 92）
+PowerPoint 功能区（COM 加载项）          主程序（camera-renamer.exe）
+──────────────────────────────          ────────────────────────────────
+「导入当前演示文稿」 ──临时 pptx 路径──▶  PowerPoint COM 后台转 JPG
                                         ├─ 按相机规则接续编号
                                         └─ 写进 DCIM\100CANON
 ```
 
-**为什么绕这一圈？** Office 加载项跑在沙箱里，碰不到磁盘；`getImageAsBase64()` 又是 PowerPoint 自己渲染的，字体、SmartArt、动画初始状态全都对——比任何第三方 pptx 渲染器都准。所以让页面取图，让本地服务落盘。
+**为什么用 COM 加载项而不是网页面板？** 独立选项卡要真正“常驻功能区”靠的是 Office 加载项命令；批量授权版 Office 2019 不支持这套命令，网页面板只能蹲在「开始 → 加载项」下拉里。COM 加载项在 Office 2016 / 2019 / 2021 / 365 上都能直接显示自定义选项卡，而且不依赖 IE11 / WebView、证书或后台 HTTP 服务。
 
-老版本 Office（2016 / 2019）没有 PowerPointApi 1.8 也不耽误：面板里点「开始导入」会自动改用 `getFileAsync` 取当前 pptx，再由本机 PowerPoint 导出；桌面「更多功能 → PPT 文件」与命令行 `ccr import-ppt` 也仍然可用。
+旧版网页面板（`https://127.0.0.1:8766`、逐页 `getImageAsBase64()`）仍保留在「设置 → PowerPoint 插件」的备用入口里，给需要网页版或旧安装方式的环境使用。
 
-**装好之后完全离线可用**：面板页面、图标、接口全在 exe 里，由 `127.0.0.1:8766` 派发，不连 GitHub、不连任何服务器。唯一的前提是后台服务在跑——安装时已写进开机启动（`HKCU\...\Run`），登录后来就在。关掉设置窗口、关掉主界面都不影响它；后台常驻约 6 MB、CPU 基本为 0。想手动停掉，就在「设置 → PowerPoint 插件」点「停止后台服务」。
+**装好之后完全离线可用**：COM 加载项 DLL 已内嵌在 exe 里，安装时只写当前用户注册表和 `%LOCALAPPDATA%\camera-renamer\addin`，不联网、不需要管理员。程序目录挪动后启动一次主程序，插件会自动记住新路径。
 
-安装细节、证书、端口、侧载排错 → [`docs/addin.md`](docs/addin.md)
+安装细节、排错 → [`docs/addin.md`](docs/addin.md)
 
 ## 快速开始
 
@@ -179,7 +180,8 @@ camera-renamer/
 │   ├── ppt/        # pptx → 图片（PowerPoint COM / LibreOffice 兜底）
 │   ├── service/    # 本地服务：插件页面 + 导入 API（https 8766 / http 8765）
 │   └── app/        # 界面（egui）+ 命令行（ccr）
-├── addin/          # PowerPoint 加载项：manifest、任务窗格、图标
+├── addin/          # 旧版网页面板（备用）：manifest、任务窗格、图标
+├── addin-com/      # 独立选项卡 COM 加载项（C# / .NET Framework 4.x + Ribbon XML）
 ├── assets/fonts/   # 内嵌 OPPO Sans
 ├── docs/images/    # 宣传图
 └── legacy/         # v1.6 的 Python 实现，留作对照
@@ -221,10 +223,10 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 </details>
 
 <details>
-<summary><b>PowerPoint 里找不到「相机照片工具」？</b></summary>
+<summary><b>PowerPoint 里找不到「相机照片工具」选项卡？</b></summary>
 
-先看程序在不在跑（面板显示「本地服务没有响应」就是没开），再确认 PowerPoint 是**完全退出**后重开的。
-还是找不到，就打开「设置 → PowerPoint 插件 → 诊断」，它会告诉你断在哪一步。详见 [docs/addin.md](docs/addin.md)。
+先确认已经点过「安装插件到 PowerPoint」，并且 PowerPoint 是**完全退出**后重开的（任务管理器里确认 `POWERPNT.EXE` 没了）。
+还是不行，就打开「设置 → PowerPoint 插件 → 诊断」，看 COM 插件、DLL 文件、LoadBehavior 那几行。详见 [docs/addin.md](docs/addin.md)。
 </details>
 
 <details>
@@ -236,7 +238,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 <details>
 <summary><b>没网还能用插件吗？</b></summary>
 
-能，而且不需要预先联网。v2.1 起面板页面、图标、接口都编进了 exe，由本机 `127.0.0.1:8766` 派发——装好插件之后，断网也能从 PowerPoint 里点「导入到相机」。唯一要求是后台服务在跑，安装时已经写进开机启动。
+能，而且不需要预先联网。独立选项卡 COM 加载项 DLL 已经内嵌在 exe 里，装好后断网也能在功能区点「导入当前演示文稿」；旧版网页面板的页面、图标、接口也全部由本机 `127.0.0.1:8766` 派发。
 </details>
 
 <details>
@@ -247,6 +249,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.3.0** —— 独立选项卡插件（COM 加载项）：功能区顶部常驻「相机照片工具」，不再进「加载项」下拉；高清图标打包进 exe
 - **v2.2.0** —— PPT 拖到程序或桌面快捷方式上直接转图写卡；转换在后台完成，不弹 PowerPoint 窗口
 - **v2.1.3** —— 兼容 Office 2019：面板脚本改纯 ES5（IE11 引擎可跑）；没有 PowerPointApi 1.8 时自动改用本机 PowerPoint 转换；`office.js` 也改由本机派发，真正离线
 - **v2.1.2** —— 修复「装完在 PowerPoint 里找不到插件」：侧载清单搬出 Office 的缓存目录；设置页新增 **诊断**

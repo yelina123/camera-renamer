@@ -78,7 +78,8 @@ fn main() {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 680.0])
             .with_min_inner_size([760.0, 520.0])
-            .with_title(format!("{} v{}", ccr_core::APP_NAME, ccr_core::APP_VERSION)),
+            .with_title(format!("{} v{}", ccr_core::APP_NAME, ccr_core::APP_VERSION))
+        .with_icon(app_icon()),
         ..Default::default()
     };
 
@@ -91,6 +92,15 @@ fn main() {
     if let Err(e) = result {
         let log = std::env::temp_dir().join("camera-renamer-crash.log");
         let _ = std::fs::write(&log, format!("启动失败：{e}\n"));
+    }
+}
+
+fn app_icon() -> egui::IconData {
+    const RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
+    egui::IconData {
+        rgba: RGBA.to_vec(),
+        width: 64,
+        height: 64,
     }
 }
 
