@@ -1315,7 +1315,15 @@ impl App {
             match &daemon {
                 Some(d) if d.ok() => {
                     ui.horizontal(|ui| {
-                        status_dot(ui, OK, if attached { "后台服务运行中" } else { "运行中" });
+                        status_dot(
+                            ui,
+                            OK,
+                            if attached {
+                                "后台服务运行中"
+                            } else {
+                                "运行中"
+                            },
+                        );
                         if let Some(p) = d.https_port {
                             pill(
                                 ui,

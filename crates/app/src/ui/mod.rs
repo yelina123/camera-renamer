@@ -980,7 +980,10 @@ impl App {
                     Action::ReinstallAddin => match crate::addin::clear_cache() {
                         Ok(()) => {
                             self.install_legacy_addin();
-                            self.toast("缓存已清空，旧版网页面板重新登记完成；打开 PowerPoint 看看", false);
+                            self.toast(
+                                "缓存已清空，旧版网页面板重新登记完成；打开 PowerPoint 看看",
+                                false,
+                            );
                         }
                         Err(e) => self.toast(e, true),
                     },

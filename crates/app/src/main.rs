@@ -79,7 +79,7 @@ fn main() {
             .with_inner_size([960.0, 680.0])
             .with_min_inner_size([760.0, 520.0])
             .with_title(format!("{} v{}", ccr_core::APP_NAME, ccr_core::APP_VERSION))
-        .with_icon(app_icon()),
+            .with_icon(app_icon()),
         ..Default::default()
     };
 

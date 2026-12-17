@@ -26,15 +26,21 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 3. **完全退出 PowerPoint**（任务管理器里确认 `POWERPNT.EXE` 没了），再打开任意演示文稿。
 4. 功能区顶部出现 **相机照片工具** 选项卡，点「导入当前演示文稿」。
 
-这一步只影响当前用户，**不需要管理员权限**，也不联网：
+这一步只影响当前用户，**不需要管理员权限**，也不联网；
+如果程序是以管理员身份运行的，会**同时写入一份本机登记（HKLM）**，这样管理员/高完整性环境也能加载：
 
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
 | 释放插件 DLL | `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamer.AddIn.dll` | DLL 已内嵌在 exe 里，安装时释放；AnyCPU，32/64 位 Office 都能载入 |
-| 登记 COM 类 | `HKCU\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32`（64/32 位视图都写） | `.NET` COM 加载项的标准登记，指向 `mscoree.dll` + DLL 路径 |
-| 登记加载项 | `HKCU\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn` 与 `...\16.0\...`，`LoadBehavior=3` | 让 PowerPoint 启动时自动加载 |
+| 登记 COM 类 | `HKCU\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32`（64/32 位视图都写；管理员时同时写 `HKLM`） | `.NET` COM 加载项的标准登记，指向 `mscoree.dll` + DLL 路径 |
+| 登记加载项 | `HKCU\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn` 与 `...\16.0\...`，`LoadBehavior=3`（管理员时同样写一份到 `HKLM`） | 让 PowerPoint 启动时自动加载 |
 | 记录主程序路径 | `HKCU\Software\CameraRenamer\ExePath` + `addin\exe-path.txt` | 按钮被点击时找到 `camera-renamer.exe`；程序挪目录后启动一次会自动更新 |
 | 撤掉旧版 Web 登记 | 删除 `Wef\Developer` 下的旧清单登记 | 避免「加载项」下拉里再冒出一个重复入口 |
+
+> **为什么还要写 HKLM**：Windows 规定，完整性级别高于「中」的进程（管理员、UAC 关闭的系统、
+> 右键「以管理员身份运行」的程序）会**忽略 `HKCU\Software\Classes` 下的 COM 登记**，只认 `HKLM`。
+> 只写当前用户登记时，这几种环境里 PowerPoint 就加载不到选项卡（COM 激活报 `0x80070002`）。
+> 普通权限安装写不了 HKLM 属于正常，此时当前用户登记在普通权限运行的 PowerPoint 里有效。
 
 点击「导入当前演示文稿」时：
 
@@ -54,10 +60,13 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 | COM 插件 | 已安装（功能区独立选项卡） | 未安装：点「安装插件到 PowerPoint」 |
 | COM 文件 | `...\addin\CameraRenamer.AddIn.dll`（存在） | 不存在：被清理了，重新安装 |
 | COM LoadBehavior | `0x3`（3 为自动加载） | 不是 3：被禁用或登记没写成功，重新安装 |
+| COM 本机登记 | 有（HKLM） | 没有且 PowerPoint 以管理员身份运行 / 系统关了 UAC：必须用管理员身份点一次安装/修复 |
+| 当前进程 | 普通用户 / 高完整性（管理员） | 高完整性下只认 HKLM；普通权限安装后请用普通权限运行 PowerPoint |
 | Office | `16.0.xxxxx（x64/x86）` | 确认使用的是桌面版 PowerPoint |
 
 常见问题：
 
+- **选项卡没出现，且诊断里「COM 本机登记：没有」**：检查 PowerPoint 是不是以管理员身份运行的（或系统关闭了 UAC）。这种环境下 Windows 会忽略当前用户（HKCU）的 COM 登记，需要用管理员身份打开程序，在设置里点一次「更新 / 修复插件」，把本机登记（HKLM）写上，再重启 PowerPoint。
 - **完全退出 PowerPoint 再开**：只关窗口不算，托盘/后台的 `POWERPNT.EXE` 也要退出。
 - **安装/更新时提示 DLL 被占用**：PowerPoint 还开着，完全退出后再点一次。
 - **组策略禁用所有加载项**：COM 加载项同样会被拦，需要管理员调整信任中心策略。

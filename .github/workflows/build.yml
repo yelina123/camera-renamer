@@ -91,11 +91,17 @@ jobs:
           $inproc = Get-Item $clsid -ErrorAction Stop
           if ($inproc.GetValue("") -ne "mscoree.dll") { throw "InprocServer32 默认值不对" }
           if ($inproc.GetValue("Assembly") -notmatch "CameraRenamer.AddIn") { throw "Assembly 登记不对" }
+          $keyM = "HKLM:\Software\Microsoft\Office\16.0\PowerPoint\Addins\CameraRenamer.AddIn"
+          $itemM = Get-ItemProperty -Path $keyM -ErrorAction Stop
+          if ($itemM.LoadBehavior -ne 3) { throw "HKLM LoadBehavior 应为 3，实际 $($itemM.LoadBehavior)" }
+          $clsidM = "HKLM:\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32"
+          if (-not (Test-Path $clsidM)) { throw "没有写入本机 CLSID 登记（HKLM）" }
           $out = & $ccr addin com-status
           if ($out -notmatch "已安装") { throw "com-status 未显示已安装: $out" }
           & $ccr addin com-uninstall
           if (Test-Path $dll) { throw "com-uninstall 没有删除 DLL" }
           if (Test-Path $key) { throw "com-uninstall 没有删除 Addins 登记" }
+          if (Test-Path $keyM) { throw "com-uninstall 没有删除本机 Addins 登记" }
           Write-Host "COM 加载项安装/卸载 OK"
 
       - name: 验证拖拽启动参数

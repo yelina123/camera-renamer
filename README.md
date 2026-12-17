@@ -249,6 +249,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.3.1** —— 修复独立选项卡在管理员 / 高完整性环境（UAC 关闭、PowerPoint 以管理员身份运行）加载失败：以管理员权限安装时同时写入本机登记（HKLM）
 - **v2.3.0** —— 独立选项卡插件（COM 加载项）：功能区顶部常驻「相机照片工具」，不再进「加载项」下拉；高清图标打包进 exe
 - **v2.2.0** —— PPT 拖到程序或桌面快捷方式上直接转图写卡；转换在后台完成，不弹 PowerPoint 窗口
 - **v2.1.3** —— 兼容 Office 2019：面板脚本改纯 ES5（IE11 引擎可跑）；没有 PowerPointApi 1.8 时自动改用本机 PowerPoint 转换；`office.js` 也改由本机派发，真正离线
