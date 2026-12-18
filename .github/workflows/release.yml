@@ -63,15 +63,16 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.3.2 —— 独立选项卡插件改用**原生 COM DLL**（不再依赖 .NET / mscoree）。
+            相机照片工具 v2.3.3 —— 修复**即点即用（Click-to-Run）Office 看不到 COM 加载项**的问题。
 
-            - 修正登记位置：COM 加载项应登记在 `Software\Microsoft\Office\PowerPoint\Addins`（不带
-              `16.0`）；带版本号的那条是 PowerPoint 原生加载项（.ppa/.ppam）的位置，写进去会被当成
-              「PowerPoint 加载项 / 位置空白」，COM 加载项列表里反而没有它。安装时会自动清掉误写的键
-            - 加载项改为**原生 C 编译的 COM DLL**（x64 / x86 各一份），注册表只写
-              `InprocServer32 = DLL 路径`，不依赖 .NET Framework、不依赖 Office PIA
-            - 安装时同时写当前用户（HKCU）与本机（HKLM）登记，32/64 位两个视图都写，自动匹配 PowerPoint 位数
-            - 新增 **「COM 激活自检」**：安装完成后直接实例化一次 COM 类并显示结果；诊断里也能看到
-            - 诊断新增 PowerPoint 进程状态；PowerPoint 没退出时会明确提示先完全退出
-            - 其余不变：独立选项卡 + 两个按钮、图标已打包进 exe、PPT 拖到程序直接导入
+            - 新增 C2R 虚拟注册表登记：Office 365 / 2021 默认的即点即用安装会把
+              `HKLM\Software\...` 映射到 `HKLM\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\...`。
+              之前只写普通 HKCU/HKLM 时，「文件 → 选项 → 加载项 → COM 加载项」列表是空的、
+              功能区也没有「相机照片工具」选项卡
+            - 同时写入 C2R 虚拟 `Classes` 下的 CLSID 登记（x64 / x86），保证 PowerPoint 内激活正常
+            - 安装时清除 PowerPoint 的 `Resiliency\DisabledItems` / `CrashingAddinList` 记录，
+              避免加载项曾失败一次后被永久隐藏
+            - 诊断新增「C2R 虚拟登记」「禁用/崩溃记录」「COM 加载项策略」三行
+            - 其余不变：原生 COM DLL（x64/x86，不依赖 .NET）、不带 16.0 的 Addins 位置、
+              图标打包进 exe、PPT 拖到程序直接导入
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)

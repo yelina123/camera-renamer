@@ -230,6 +230,49 @@ pub fn diagnose(port: u16) -> String {
     lines.push(format!(
         "COM LoadBehavior：{lb}（3 为自动加载；2 表示被 PowerPoint 禁用过）"
     ));
+    let c2r_lb = COM_C2R_ADDIN_KEYS
+        .iter()
+        .find_map(|k| reg_query_any(k, "LoadBehavior"));
+    lines.push(format!(
+        "C2R 虚拟登记：{}",
+        match &c2r_lb {
+            Some(v) if parse_dword(v) == 3 =>
+                "有（ClickToRun\\REGISTRY\\MACHINE，即点即用 Office 读这条）".to_string(),
+            Some(v) => format!("有，但 LoadBehavior={v}（应为 3）"),
+            None => "没有（即点即用 Office 只认这条，请以管理员身份重装）".to_string(),
+        }
+    ));
+    let resil = "HKCU\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Resiliency";
+    let disabled_count = reg_value_count(&format!("{resil}\\DisabledItems"))
+        + reg_value_count(&format!("{resil}\\CrashingAddinList"));
+    lines.push(format!(
+        "禁用/崩溃记录：{}",
+        if disabled_count > 0 {
+            format!("{disabled_count} 条（重装插件会自动清除）")
+        } else {
+            "无".to_string()
+        }
+    ));
+    let restrict_list = reg_query_any(
+        "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\PowerPoint\\Resiliency",
+        "RestrictToList",
+    )
+    .map(|v| parse_dword(&v) == 1)
+    .unwrap_or(false);
+    let restrict_cu = reg_query_any(
+        "HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\Common\\Security",
+        "RestrictCUComAddin",
+    )
+    .map(|v| parse_dword(&v) == 1)
+    .unwrap_or(false);
+    lines.push(format!(
+        "COM 加载项策略：{}",
+        if restrict_list || restrict_cu {
+            "有限制（RestrictToList / RestrictCUComAddin）".to_string()
+        } else {
+            "无限制".to_string()
+        }
+    ));
     let leftover = reg_query_any(COM_ADDIN_WRONG_KEY, "LoadBehavior").is_some()
         || reg_query_any(COM_ADDIN_WRONG_KEY_MACHINE, "LoadBehavior").is_some();
     lines.push(format!(
@@ -514,6 +557,20 @@ const COM_ADDIN_KEY_MACHINE: &str =
 const COM_ADDIN_WRONG_KEY_MACHINE: &str =
     "HKLM\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Addins\\CameraRenamer.AddIn";
 
+/// 即点即用（Click-to-Run，Office 365 / 2021 默认安装方式）的**虚拟注册表**。
+///
+/// C2R 版 Office 进程看到的 `HKLM\Software\...` 实际映射到
+/// `HKLM\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\...`。
+/// 普通安装程序只写真实 HKLM/HKCU 时，Office 2021 x64（C2R）的「COM 加载项」对话框里
+/// 根本看不到这一项；必须在这里也登记一份。
+/// 三条分别对应：x64 Office、x86 Office（内层 WOW6432Node）、x86 Office（外层 WOW6432Node）。
+#[cfg(windows)]
+const COM_C2R_ADDIN_KEYS: &[&str] = &[
+    "HKLM\\Software\\Microsoft\\Office\\ClickToRun\\REGISTRY\\MACHINE\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\CameraRenamer.AddIn",
+    "HKLM\\Software\\Microsoft\\Office\\ClickToRun\\REGISTRY\\MACHINE\\Software\\WOW6432Node\\Microsoft\\Office\\PowerPoint\\Addins\\CameraRenamer.AddIn",
+    "HKLM\\Software\\WOW6432Node\\Microsoft\\Office\\ClickToRun\\REGISTRY\\MACHINE\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\CameraRenamer.AddIn",
+];
+
 /// COM 加载项 DLL 的落地位置（64 位 / 32 位各一份）：
 /// `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamerAddIn{64,32}.dll`
 #[cfg(windows)]
@@ -619,6 +676,25 @@ fn reg_query_any(key: &str, name: &str) -> Option<String> {
     None
 }
 
+/// 统计某个注册表键下有多少个值（`reg query` 输出里带 REG_ 的行）。
+#[cfg(windows)]
+fn reg_value_count(key: &str) -> usize {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    match std::process::Command::new("reg")
+        .args(["query", key])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .filter(|l| l.contains("REG_"))
+            .count(),
+        _ => 0,
+    }
+}
+
 #[cfg(windows)]
 fn parse_dword(s: &str) -> u32 {
     let t = s.trim();
@@ -708,27 +784,73 @@ fn reg_add_view(
 /// 32 位视图指向 x86 DLL；这里先删掉旧键，避免 .NET 时代残留的
 /// `Class/Assembly/CodeBase` 值混在里面。
 #[cfg(windows)]
-fn write_com_class(root: &str, dll: &str, view: &str) -> Result<(), String> {
-    let clsid_key = format!("{root}\\Software\\Classes\\CLSID\\{COM_CLSID}");
+fn write_com_class_at(
+    clsid_key: &str,
+    prog_key: &str,
+    dll: &str,
+    view: &str,
+) -> Result<(), String> {
     let inproc_key = format!("{clsid_key}\\InprocServer32");
-    let prog_key = format!("{root}\\Software\\Classes\\{COM_PROG_ID}");
 
-    let _ = reg_cmd(&["delete", clsid_key.as_str(), "/f", view]);
-    let _ = reg_cmd(&["delete", prog_key.as_str(), "/f", view]);
+    let _ = reg_cmd(&["delete", clsid_key, "/f", view]);
+    let _ = reg_cmd(&["delete", prog_key, "/f", view]);
 
     reg_add_view(
-        &prog_key,
+        prog_key,
         None,
         "REG_SZ",
         "相机照片工具 PowerPoint 加载项",
         view,
     )?;
-    reg_add_view(&prog_key, Some("CLSID"), "REG_SZ", COM_CLSID, view)?;
-    reg_add_view(&clsid_key, None, "REG_SZ", COM_PROG_ID, view)?;
-    reg_add_view(&clsid_key, Some("ProgId"), "REG_SZ", COM_PROG_ID, view)?;
+    reg_add_view(prog_key, Some("CLSID"), "REG_SZ", COM_CLSID, view)?;
+    reg_add_view(clsid_key, None, "REG_SZ", COM_PROG_ID, view)?;
+    reg_add_view(clsid_key, Some("ProgId"), "REG_SZ", COM_PROG_ID, view)?;
     reg_add_view(&inproc_key, None, "REG_SZ", dll, view)?;
     reg_add_view(&inproc_key, Some("ThreadingModel"), "REG_SZ", "Both", view)?;
     Ok(())
+}
+
+#[cfg(windows)]
+fn write_com_class(root: &str, dll: &str, view: &str) -> Result<(), String> {
+    let clsid_key = format!("{root}\\Software\\Classes\\CLSID\\{COM_CLSID}");
+    let prog_key = format!("{root}\\Software\\Classes\\{COM_PROG_ID}");
+    write_com_class_at(&clsid_key, &prog_key, dll, view)
+}
+
+/// C2R 虚拟注册表里的 COM 类登记：Office 进程内看到的 `HKLM\Software\Classes`
+/// 可能被映射到 `...\ClickToRun\REGISTRY\MACHINE\Software\Classes`，
+/// 顺手写一份 x64/x86 的 InprocServer32，保证 PowerPoint 内部 CoCreateInstance 能命中。
+#[cfg(windows)]
+fn write_c2r_classes(dll64: &str, dll32: &str) -> Result<(), String> {
+    let base = "HKLM\\Software\\Microsoft\\Office\\ClickToRun\\REGISTRY\\MACHINE\\Software";
+    let variants = [
+        (
+            format!("{base}\\Classes\\CLSID\\{COM_CLSID}"),
+            format!("{base}\\Classes\\{COM_PROG_ID}"),
+            dll64,
+        ),
+        (
+            format!("{base}\\Classes\\WOW6432Node\\CLSID\\{COM_CLSID}"),
+            format!("{base}\\Classes\\WOW6432Node\\{COM_PROG_ID}"),
+            dll32,
+        ),
+        (
+            format!("{base}\\WOW6432Node\\Classes\\CLSID\\{COM_CLSID}"),
+            format!("{base}\\WOW6432Node\\Classes\\{COM_PROG_ID}"),
+            dll32,
+        ),
+    ];
+    let mut last_err = String::new();
+    for (clsid_key, prog_key, dll) in &variants {
+        if let Err(e) = write_com_class_at(clsid_key, prog_key, dll, "/reg:64") {
+            last_err = e;
+        }
+    }
+    if last_err.is_empty() {
+        Ok(())
+    } else {
+        Err(last_err)
+    }
 }
 
 /// PowerShell 里实际实例化一次 COM 类，确认登记能被系统读到。
@@ -782,10 +904,54 @@ pub fn powerpoint_running() -> bool {
     }
 }
 
+/// COM 加载项在 Addins 键下的 4 个标准值。
+#[cfg(windows)]
+fn addin_values() -> [(&'static str, &'static str, &'static str); 4] {
+    [
+        ("FriendlyName", "REG_SZ", "相机照片工具"),
+        (
+            "Description",
+            "REG_SZ",
+            "相机照片工具 PowerPoint 加载项：在功能区提供常驻的「相机照片工具」选项卡。",
+        ),
+        ("LoadBehavior", "REG_DWORD", "3"),
+        ("CommandLineSafe", "REG_DWORD", "0"),
+    ]
+}
+
+#[cfg(windows)]
+fn write_addin_values_both(key: &str) -> Result<(), String> {
+    let mut last_err = String::new();
+    for (name, ty, data) in addin_values() {
+        if let Err(e) = reg_add_both(key, Some(name), ty, data) {
+            last_err = e;
+        }
+    }
+    if last_err.is_empty() {
+        Ok(())
+    } else {
+        Err(last_err)
+    }
+}
+
+#[cfg(windows)]
+fn write_addin_values_native(key: &str) -> Result<(), String> {
+    let mut last_err = String::new();
+    for (name, ty, data) in addin_values() {
+        if let Err(e) = reg_add_view(key, Some(name), ty, data, "/reg:64") {
+            last_err = e;
+        }
+    }
+    if last_err.is_empty() {
+        Ok(())
+    } else {
+        Err(last_err)
+    }
+}
+
 /// 在指定根键下写 PowerPoint 的 Addins 键（LoadBehavior=3：启动时自动加载）。
 #[cfg(windows)]
 fn write_com_office_keys(root: &str) -> Result<(), String> {
-    let desc = "相机照片工具 PowerPoint 加载项：在功能区提供常驻的「相机照片工具」选项卡。";
     let key = format!("{root}\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\{COM_PROG_ID}");
 
     // 清掉旧版误写到「PowerPoint 原生加载项」位置的键，否则「PowerPoint 加载项」对话框里
@@ -795,14 +961,16 @@ fn write_com_office_keys(root: &str) -> Result<(), String> {
         let _ = reg_cmd(&["delete", wrong, "/f", "/reg:32"]);
     }
 
+    write_addin_values_both(&key)
+}
+
+/// 写 C2R（即点即用）虚拟注册表里的 Addins 登记。
+/// 这是 Office 365 / 2021 真正读取 COM 加载项列表的位置。
+#[cfg(windows)]
+fn write_c2r_office_keys() -> Result<(), String> {
     let mut last_err = String::new();
-    for (name, ty, data) in [
-        ("FriendlyName", "REG_SZ", "相机照片工具"),
-        ("Description", "REG_SZ", desc),
-        ("LoadBehavior", "REG_DWORD", "3"),
-        ("CommandLineSafe", "REG_DWORD", "0"),
-    ] {
-        if let Err(e) = reg_add_both(&key, Some(name), ty, data) {
+    for key in COM_C2R_ADDIN_KEYS {
+        if let Err(e) = write_addin_values_native(key) {
             last_err = e;
         }
     }
@@ -811,6 +979,37 @@ fn write_com_office_keys(root: &str) -> Result<(), String> {
     } else {
         Err(last_err)
     }
+}
+
+/// 是否已在 C2R 虚拟注册表登记（LoadBehavior=3）。
+#[cfg(windows)]
+pub fn com_c2r_addin_installed() -> bool {
+    COM_C2R_ADDIN_KEYS.iter().any(|key| {
+        reg_query_any(key, "LoadBehavior")
+            .map(|v| parse_dword(&v) == 3)
+            .unwrap_or(false)
+    })
+}
+
+/// 清掉 PowerPoint 可能留下的加载项禁用/崩溃记录。
+/// 只要加载项曾失败过一次，PowerPoint 会把它记进 Resiliency 并从「COM 加载项」列表里隐藏；
+/// 注册修好后这些记录不会自动消失，必须删掉才会重新加载。
+#[cfg(windows)]
+fn clear_powerpoint_resiliency() -> bool {
+    let base = "HKCU\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Resiliency";
+    let mut cleared = false;
+    for sub in [
+        "DisabledItems",
+        "CrashingAddinList",
+        "NotificationReminderAddinData",
+        "AddInLoadTimes",
+    ] {
+        let key = format!("{base}\\{sub}");
+        if reg_cmd(&["delete", &key, "/f"]).is_ok() {
+            cleared = true;
+        }
+    }
+    cleared
 }
 
 #[cfg(windows)]
@@ -855,13 +1054,21 @@ pub fn install_com() -> Result<String, String> {
 
     // 本机登记：Windows 规定高完整性（管理员）进程会忽略 HKCU 的 COM 配置，只认 HKLM。
     // UAC 关闭的机器、或右键「以管理员身份运行」PowerPoint 时靠这一份；无权限时忽略。
-    let machine_ok = write_com_class("HKLM", &s64, "/reg:64").is_ok()
+    let machine_core_ok = write_com_class("HKLM", &s64, "/reg:64").is_ok()
         && write_com_class("HKLM", &s32, "/reg:32").is_ok()
         && write_com_office_keys("HKLM").is_ok();
+    // C2R（即点即用）Office 的虚拟注册表是另一份 HKLM 视图，必须同时写：
+    // Office 2021 x64 实际只从 `ClickToRun\REGISTRY\MACHINE\...` 读 COM 加载项列表。
+    let c2r_ok =
+        machine_core_ok && write_c2r_office_keys().is_ok() && write_c2r_classes(&s64, &s32).is_ok();
+    let machine_ok = machine_core_ok && c2r_ok;
 
     if !user_ok && !machine_ok {
         return Err("写 COM 登记失败（HKCU 与 HKLM 都没写进去）".into());
     }
+
+    // 之前加载失败过的记录会让 PowerPoint 把加载项直接隐藏，重装时一并清掉。
+    let resiliency_cleared = clear_powerpoint_resiliency();
 
     // 清掉旧版 .NET 加载项留下的 DLL
     if let Some(dir) = dll64.parent() {
@@ -886,18 +1093,23 @@ pub fn install_com() -> Result<String, String> {
         "完全退出 PowerPoint 再打开：功能区顶部会出现「相机照片工具」选项卡"
     };
 
-    Ok([
+    let mut msg = vec![
         format!("COM 加载项 DLL 已放到 {dir}（64/32 位各一份）"),
         if machine_ok {
-            "已写入 PowerPoint 加载项登记（当前用户 + 本机 HKLM，32/64 位视图）".into()
+            "已写入 PowerPoint 加载项登记（当前用户 + 本机 HKLM + 即点即用 C2R 虚拟登记，32/64 位视图）".into()
+        } else if machine_core_ok {
+            "已写入本机 HKLM 登记，但 C2R 虚拟登记写入失败；请以管理员身份重新运行一次安装".into()
         } else {
             "已写入 PowerPoint 加载项登记（仅当前用户，不需要管理员）".into()
         },
         format!("COM 激活自检：{activation}"),
         "已撤掉旧版网页面板的侧载登记，避免「加载项」菜单里出现重复入口".into(),
-        restart.into(),
-    ]
-    .join("\n"))
+    ];
+    if resiliency_cleared {
+        msg.push("已清除 PowerPoint 旧的加载项禁用/崩溃记录".into());
+    }
+    msg.push(restart.into());
+    Ok(msg.join("\n"))
 }
 
 #[cfg(windows)]
@@ -917,6 +1129,21 @@ pub fn uninstall_com() -> Result<String, String> {
             let _ = reg_cmd(&["delete", clsid.as_str(), "/f", view]);
             let _ = reg_cmd(&["delete", prog.as_str(), "/f", view]);
         }
+    }
+    // C2R（即点即用）虚拟注册表里的 Addins 与 COM 类登记
+    for key in COM_C2R_ADDIN_KEYS {
+        let _ = reg_cmd(&["delete", key, "/f", "/reg:64"]);
+    }
+    let c2r_base = "HKLM\\Software\\Microsoft\\Office\\ClickToRun\\REGISTRY\\MACHINE\\Software";
+    for key in [
+        format!("{c2r_base}\\Classes\\CLSID\\{COM_CLSID}"),
+        format!("{c2r_base}\\Classes\\{COM_PROG_ID}"),
+        format!("{c2r_base}\\Classes\\WOW6432Node\\CLSID\\{COM_CLSID}"),
+        format!("{c2r_base}\\Classes\\WOW6432Node\\{COM_PROG_ID}"),
+        format!("{c2r_base}\\WOW6432Node\\Classes\\CLSID\\{COM_CLSID}"),
+        format!("{c2r_base}\\WOW6432Node\\Classes\\{COM_PROG_ID}"),
+    ] {
+        let _ = reg_cmd(&["delete", key.as_str(), "/f", "/reg:64"]);
     }
     // 清掉安装时记下的主程序路径
     let _ = reg_cmd(&[

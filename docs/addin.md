@@ -34,6 +34,7 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 | 释放插件 DLL | `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamerAddIn64.dll` 与 `...32.dll` | 原生 COM DLL 各按位数编一份，直接内嵌在 exe 里，安装时释放 |
 | 登记 COM 类 | `HKCU\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32`：64 位视图 → x64 DLL，32 位视图 → x86 DLL（管理员时同时写 `HKLM`） | 原生 COM 加载项标准登记，`InprocServer32` 默认值就是 DLL 绝对路径，`ThreadingModel=Both` |
 | 登记加载项 | `HKCU\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn`（**不带 16.0**），`LoadBehavior=3`（管理员时同样写一份到 `HKLM`）；同时删除旧版误写的 `16.0\PowerPoint\Addins\CameraRenamer.AddIn` | 让 PowerPoint 启动时自动加载。带版本号的 `16.0\PowerPoint\Addins` 是 PowerPoint 原生加载项（.ppa/.ppam）的位置，写进去会被当成「PowerPoint 加载项」、位置空白，COM 加载项列表里反而没有它 |
+| 登记即点即用（C2R）虚拟注册表 | `HKLM\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn`（以及 x86 的 WOW6432Node 变体）；虚拟 `Classes` 下的 CLSID 登记 | Office 365 / 2021 默认是 C2R 安装，Office 进程把 `HKLM\Software` 映射到 `ClickToRun\REGISTRY\MACHINE\Software`；只写普通注册表时「COM 加载项」对话框是空的（v2.3.3 修复） |
 | 记录主程序路径 | `HKCU\Software\CameraRenamer\ExePath` + `addin\exe-path.txt` | 按钮被点击时找到 `camera-renamer.exe`；程序挪目录后启动一次会自动更新 |
 | 撤掉旧版 Web 登记 | 删除 `Wef\Developer` 下的旧清单登记 | 避免「加载项」下拉里再冒出一个重复入口 |
 
@@ -65,6 +66,8 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 | COM 文件 64 / 32 | `...\addin\CameraRenamerAddIn64.dll`、`...32.dll`（都存在） | 不存在：被清理了，重新安装 |
 | COM LoadBehavior | `0x3`（3 为自动加载） | 不是 3：被禁用或登记没写成功，重新安装；`0x2` 表示 PowerPoint 曾把它禁用，可在「文件 → 选项 → 加载项 → 禁用项」启用 |
 | COM 本机登记 | 有（HKLM） | 没有且 PowerPoint 以管理员身份运行 / 系统关了 UAC：必须用管理员身份点一次安装/修复 |
+| C2R 虚拟登记 | 有（ClickToRun\REGISTRY\MACHINE） | 没有且 Office 是即点即用（365/2021）：PowerPoint 不会列出加载项；以管理员身份重装一次 |
+| 禁用/崩溃记录 | 无 | 有：PowerPoint 曾把加载项判为失败并隐藏；重装会自动清除 |
 | COM 激活自检 | 成功 | 失败（如 `0x80070002`）：系统读不到 COM 登记，重装一次；仍失败把这一行发出来 |
 | PowerPoint 进程 | 未运行 | 正在运行：安装/重装不会立即生效，先完全退出再重开 |
 | 当前进程 | 普通用户 / 高完整性（管理员） | 高完整性下只认 HKLM；普通权限安装后请用普通权限运行 PowerPoint |

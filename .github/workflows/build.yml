@@ -121,6 +121,12 @@ jobs:
           $keyM = "HKLM:\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn"
           $itemM = Get-ItemProperty -Path $keyM -ErrorAction Stop
           if ($itemM.LoadBehavior -ne 3) { throw "HKLM LoadBehavior 应为 3，实际 $($itemM.LoadBehavior)" }
+          $c2rKey = "HKLM:\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn"
+          $itemC2r = Get-ItemProperty -Path $c2rKey -ErrorAction Stop
+          if ($itemC2r.LoadBehavior -ne 3) { throw "C2R 虚拟登记 LoadBehavior 应为 3，实际 $($itemC2r.LoadBehavior)" }
+          $c2rClsid = "HKLM:\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32"
+          $inprocC2r = Get-Item $c2rClsid -ErrorAction Stop
+          if ($inprocC2r.GetValue("") -notmatch "CameraRenamerAddIn64\.dll$") { throw "C2R 虚拟 Classes 应指向 x64 DLL，实际 $($inprocC2r.GetValue(''))" }
           $clsidM = "HKLM:\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32"
           $inprocM = Get-Item $clsidM -ErrorAction Stop
           if ($inprocM.GetValue("") -notmatch "CameraRenamerAddIn64\.dll$") { throw "HKLM 64 位 InprocServer32 不对：$($inprocM.GetValue(''))" }
@@ -135,6 +141,8 @@ jobs:
           if (Test-Path $key) { throw "com-uninstall 没有删除 Addins 登记" }
           if (Test-Path $keyM) { throw "com-uninstall 没有删除本机 Addins 登记" }
           if (Test-Path "HKLM:\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}") { throw "com-uninstall 没有删除本机 CLSID" }
+          if (Test-Path $c2rKey) { throw "com-uninstall 没有删除 C2R 虚拟登记" }
+          if (Test-Path "HKLM:\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}") { throw "com-uninstall 没有删除 C2R 虚拟 CLSID" }
           Write-Host "COM 加载项安装/卸载 OK"
 
       - name: 验证拖拽启动参数

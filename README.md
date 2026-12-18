@@ -249,6 +249,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.3.3** —— 补写即点即用（Click-to-Run）Office 的虚拟注册表登记，修复「COM 加载项」列表为空、选项卡不出现；安装时清理 PowerPoint 的加载项禁用/崩溃记录
 - **v2.3.2** —— 修复 COM 加载项写错注册表位置（应写不带 `16.0` 的 `Office\PowerPoint\Addins`）；插件改为原生 COM DLL（x64/x86，不依赖 .NET）；安装后带「COM 激活自检」
 - **v2.3.1** —— 修复独立选项卡在管理员 / 高完整性环境（UAC 关闭、PowerPoint 以管理员身份运行）加载失败：以管理员权限安装时同时写入本机登记（HKLM）
 - **v2.3.0** —— 独立选项卡插件（COM 加载项）：功能区顶部常驻「相机照片工具」，不再进「加载项」下拉；高清图标打包进 exe
