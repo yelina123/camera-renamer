@@ -99,7 +99,7 @@ jobs:
           $out = & $ccr addin com-install
           Write-Host $out
           if ($LASTEXITCODE -ne 0) { throw "com-install 失败" }
-          if ($out -notmatch "激活自检：成功") { throw "COM 激活自检失败: $out" }
+          if ((($out | Out-String)) -notmatch "激活自检：成功") { throw "COM 激活自检失败: $out" }
           $dir = Join-Path $env:LOCALAPPDATA "camera-renamer\addin"
           foreach ($name in @("CameraRenamerAddIn64.dll", "CameraRenamerAddIn32.dll")) {
             $dll = Join-Path $dir $name
@@ -127,7 +127,7 @@ jobs:
           $inproc32 = Get-Item $clsid32 -ErrorAction Stop
           if ($inproc32.GetValue("") -notmatch "CameraRenamerAddIn32\.dll$") { throw "32 位 InprocServer32 应指向 x86 DLL，实际 $($inproc32.GetValue(''))" }
           $out = & $ccr addin com-status
-          if ($out -notmatch "已安装") { throw "com-status 未显示已安装: $out" }
+          if ((($out | Out-String)) -notmatch "已安装") { throw "com-status 未显示已安装: $out" }
           & $ccr addin com-uninstall
           if (Test-Path (Join-Path $dir "CameraRenamerAddIn64.dll")) { throw "com-uninstall 没有删除 x64 DLL" }
           if (Test-Path (Join-Path $dir "CameraRenamerAddIn32.dll")) { throw "com-uninstall 没有删除 x86 DLL" }
