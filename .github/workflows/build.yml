@@ -96,6 +96,9 @@ jobs:
         shell: pwsh
         run: |
           $ccr = ".\target\release\ccr.exe"
+          # 先造一个旧版误写的 16.0 PowerPoint 原生加载项登记，安装时应被清掉
+          $wrong = "HKCU:\Software\Microsoft\Office\16.0\PowerPoint\Addins\CameraRenamer.AddIn"
+          New-Item -Force -Path $wrong | Out-Null
           $out = & $ccr addin com-install
           Write-Host $out
           if ($LASTEXITCODE -ne 0) { throw "com-install 失败" }
@@ -106,8 +109,6 @@ jobs:
             if (-not (Test-Path $dll)) { throw "没有写出 $name" }
             if ((Get-Item $dll).Length -lt 4096) { throw "$name 大小异常" }
           }
-          $wrong = "HKCU:\Software\Microsoft\Office\16.0\PowerPoint\Addins\CameraRenamer.AddIn"
-          New-Item -Force -Path $wrong | Out-Null
           $key = "HKCU:\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn"
           $item = Get-ItemProperty -Path $key -ErrorAction Stop
           if ($item.LoadBehavior -ne 3) { throw "LoadBehavior 应为 3，实际 $($item.LoadBehavior)" }
