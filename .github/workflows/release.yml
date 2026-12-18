@@ -9,9 +9,28 @@ permissions:
   contents: write
 
 jobs:
+  addin:
+    name: 编译 COM 加载项（原生 DLL）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 MinGW 交叉编译器
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 binutils-mingw-w64
+
+      - name: 编译 x64 / x86 DLL
+        run: bash addin-com/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addin-dll
+          path: addin-com/out/CameraRenamerAddIn*.dll
+          retention-days: 7
+
   release:
     name: 打标签发布 Windows 版
     runs-on: windows-latest
+    needs: addin
     steps:
       - uses: actions/checkout@v4
 
@@ -19,10 +38,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: 编译 PowerPoint COM 加载项（C#）
-        run: |
-          dotnet build addin-com/CameraRenamer.AddIn.csproj -c Release -o addin-com/out
-          Copy-Item addin-com/out/CameraRenamer.AddIn.dll crates/app/assets/CameraRenamer.AddIn.dll
+      - name: 取回 COM 加载项 DLL
+        uses: actions/download-artifact@v4
+        with:
+          name: addin-dll
+          path: crates/app/assets
 
       - name: 构建
         run: cargo build --release --workspace
@@ -43,13 +63,15 @@ jobs:
           files: camera-renamer-windows-x64.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.3.1 —— 独立选项卡插件修复：管理员 / 高完整性环境也能加载。
+            相机照片工具 v2.3.2 —— 独立选项卡插件改用**原生 COM DLL**（不再依赖 .NET / mscoree）。
 
-            - **修复「装完插件功能区没有『相机照片工具』选项卡」**：Windows 规定高完整性（管理员）进程会忽略
-              `HKCU\Software\Classes` 的 COM 登记，只认 `HKLM`。UAC 关闭的机器、或用「以管理员身份运行」打开
-              PowerPoint 时，旧版只写当前用户登记会被忽略
-            - 现在以管理员身份安装/修复时，会**同时写入本机登记（HKLM）**；普通权限安装仍只写当前用户（无需管理员）
-            - 注册表补齐 RegAsm 标准的 `.NET` 类别标记；诊断新增「COM 本机登记」「当前进程」两行，直接看出加载环境
-            - 卸载时会一并清理本机登记与 `ExePath` 残留
+            - 修正登记位置：COM 加载项应登记在 `Software\Microsoft\Office\PowerPoint\Addins`（不带
+              `16.0`）；带版本号的那条是 PowerPoint 原生加载项（.ppa/.ppam）的位置，写进去会被当成
+              「PowerPoint 加载项 / 位置空白」，COM 加载项列表里反而没有它。安装时会自动清掉误写的键
+            - 加载项改为**原生 C 编译的 COM DLL**（x64 / x86 各一份），注册表只写
+              `InprocServer32 = DLL 路径`，不依赖 .NET Framework、不依赖 Office PIA
+            - 安装时同时写当前用户（HKCU）与本机（HKLM）登记，32/64 位两个视图都写，自动匹配 PowerPoint 位数
+            - 新增 **「COM 激活自检」**：安装完成后直接实例化一次 COM 类并显示结果；诊断里也能看到
+            - 诊断新增 PowerPoint 进程状态；PowerPoint 没退出时会明确提示先完全退出
             - 其余不变：独立选项卡 + 两个按钮、图标已打包进 exe、PPT 拖到程序直接导入
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)

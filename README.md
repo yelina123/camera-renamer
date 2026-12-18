@@ -181,7 +181,7 @@ camera-renamer/
 │   ├── service/    # 本地服务：插件页面 + 导入 API（https 8766 / http 8765）
 │   └── app/        # 界面（egui）+ 命令行（ccr）
 ├── addin/          # 旧版网页面板（备用）：manifest、任务窗格、图标
-├── addin-com/      # 独立选项卡 COM 加载项（C# / .NET Framework 4.x + Ribbon XML）
+├── addin-com/      # 独立选项卡 COM 加载项（原生 C 编译的 COM DLL，无 .NET 依赖）
 ├── assets/fonts/   # 内嵌 OPPO Sans
 ├── docs/images/    # 宣传图
 └── legacy/         # v1.6 的 Python 实现，留作对照
@@ -249,6 +249,7 @@ CAMERA_TEST_ROOT=/tmp/fakecam cargo run --bin ccr -- scan
 
 ## 更新日志
 
+- **v2.3.2** —— 修复 COM 加载项写错注册表位置（应写不带 `16.0` 的 `Office\PowerPoint\Addins`）；插件改为原生 COM DLL（x64/x86，不依赖 .NET）；安装后带「COM 激活自检」
 - **v2.3.1** —— 修复独立选项卡在管理员 / 高完整性环境（UAC 关闭、PowerPoint 以管理员身份运行）加载失败：以管理员权限安装时同时写入本机登记（HKLM）
 - **v2.3.0** —— 独立选项卡插件（COM 加载项）：功能区顶部常驻「相机照片工具」，不再进「加载项」下拉；高清图标打包进 exe
 - **v2.2.0** —— PPT 拖到程序或桌面快捷方式上直接转图写卡；转换在后台完成，不弹 PowerPoint 窗口

@@ -16,16 +16,15 @@ const MANIFEST: &str = include_str!("../../../addin/manifest.xml");
 /// 清单里的 `<Id>`。Office 的侧载表用这个 GUID 做值名，必须与 manifest 一致。
 pub const ADDIN_ID: &str = "e69d1d50-db33-422b-8c17-4068e4178220";
 
-/// 独立选项卡 COM 加载项的标识（与 `addin-com/Connect.cs` 保持一致）。
+/// 独立选项卡 COM 加载项的标识（与 `addin-com/CameraRenamerAddIn.c` 保持一致）。
 pub const COM_PROG_ID: &str = "CameraRenamer.AddIn";
 pub const COM_CLSID: &str = "{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}";
-pub const COM_CLASS: &str = "CameraRenamer.AddIn.Connect";
-pub const COM_ASSEMBLY: &str =
-    "CameraRenamer.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
 
-/// 由 build.rs 从 `assets/CameraRenamer.AddIn.dll` 复制进来；本地未编 DLL 时为空。
+/// 原生 COM DLL（x64 / x86 各一份），由 build.rs 从 `assets/` 复制进来；本地未编 DLL 时为空。
 #[cfg(windows)]
-const COM_DLL_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/addin_dll.bin"));
+const COM_DLL64_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/addin_dll64.bin"));
+#[cfg(windows)]
+const COM_DLL32_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/addin_dll32.bin"));
 
 pub fn manifest_xml(port: u16) -> String {
     MANIFEST.replace("__PORT__", &port.to_string())
@@ -214,19 +213,33 @@ pub fn diagnose(port: u16) -> String {
             "未安装"
         }
     ));
-    if let Some(p) = com_dll_path() {
-        lines.push(format!(
-            "COM 文件：{} {}",
-            p.display(),
-            if p.exists() {
-                "（存在）"
-            } else {
-                "（不存在）"
-            }
-        ));
+    if let Some((dll64, dll32)) = com_dll_paths() {
+        for (label, p) in [("COM 文件 64", &dll64), ("COM 文件 32", &dll32)] {
+            lines.push(format!(
+                "{label}：{} {}",
+                p.display(),
+                if p.exists() {
+                    "（存在）"
+                } else {
+                    "（不存在）"
+                }
+            ));
+        }
     }
-    let lb = reg_query_any(COM_ADDIN_KEY_16, "LoadBehavior").unwrap_or_else(|| "无".into());
-    lines.push(format!("COM LoadBehavior：{lb}（3 为自动加载）"));
+    let lb = reg_query_any(COM_ADDIN_KEY, "LoadBehavior").unwrap_or_else(|| "无".into());
+    lines.push(format!(
+        "COM LoadBehavior：{lb}（3 为自动加载；2 表示被 PowerPoint 禁用过）"
+    ));
+    let leftover = reg_query_any(COM_ADDIN_WRONG_KEY, "LoadBehavior").is_some()
+        || reg_query_any(COM_ADDIN_WRONG_KEY_MACHINE, "LoadBehavior").is_some();
+    lines.push(format!(
+        "旧版误写登记：{}",
+        if leftover {
+            "还在（16.0\\PowerPoint\\Addins，会被当成 PowerPoint 原生加载项；重装/修复即可清掉）"
+        } else {
+            "无"
+        }
+    ));
     lines.push(format!(
         "COM 本机登记：{}",
         if com_machine_installed() {
@@ -243,6 +256,15 @@ pub fn diagnose(port: u16) -> String {
             "高完整性（管理员）"
         } else {
             "普通用户"
+        }
+    ));
+    lines.push(format!("COM 激活自检：{}", com_activate_test()));
+    lines.push(format!(
+        "PowerPoint 进程：{}",
+        if powerpoint_running() {
+            "正在运行（安装/重装前请先完全退出）"
+        } else {
+            "未运行"
         }
     ));
 
@@ -305,7 +327,8 @@ pub fn diagnose(port: u16) -> String {
 
     lines.push(String::new());
     lines.push("判读：".into());
-    lines.push("· 独立选项卡看 COM 插件那几行：已安装 + 文件存在 + LoadBehavior 3，重启 PowerPoint 应出现选项卡".into());
+    lines.push("· 独立选项卡：COM 插件已安装 + 文件存在 + LoadBehavior 3 + 激活自检成功 → 重启 PowerPoint 应出现选项卡".into());
+    lines.push("· 激活自检失败 0x80070002：COM 登记没被读到；管理员运行时还会写 HKLM，请重新点一次「更新 / 修复插件」".into());
     lines.push("· 选项卡没出现且「COM 本机登记：没有」：PowerPoint 若以管理员身份运行（或系统关闭了 UAC），只认本机登记 —— 以管理员身份点一次安装/修复即可".into());
     lines.push(
         "· 旧版网页插件：侧载登记有 + Wef 缓存没有子目录 → Office 没读这份清单（多半是缓存或策略）"
@@ -469,37 +492,38 @@ pub fn register_protocol() -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
-// 独立选项卡：COM 加载项（addin-com，C# / .NET Framework 4.x）
+// 独立选项卡：COM 加载项（addin-com，原生 C 编译的 COM DLL）
 // ---------------------------------------------------------------------------
 
+/// COM 加载项的登记位置：**不带版本号**，Office 所有版本都读这里。
+/// 带版本号的 `...\Office\16.0\PowerPoint\Addins\<名字>` 是 PowerPoint 原生加载项
+/// （.ppa / .ppam）的位置，写在那儿会被当成「PowerPoint 加载项」而不是 COM 加载项，
+/// 文件→选项→加载项里显示成「非活动 / 位置空白」，而 COM 加载项对话框里看不到它。
 #[cfg(windows)]
 const COM_ADDIN_KEY: &str =
     "HKCU\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\CameraRenamer.AddIn";
+/// v2.3.0 / v2.3.1 误写的位置（PowerPoint 原生加载项），安装时清掉
 #[cfg(windows)]
-const COM_ADDIN_KEY_16: &str =
+const COM_ADDIN_WRONG_KEY: &str =
     "HKCU\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Addins\\CameraRenamer.AddIn";
 /// 本机登记：管理员环境（或 UAC 关闭、或 PowerPoint 以管理员身份运行）只认 HKLM 的 COM 配置。
 #[cfg(windows)]
 const COM_ADDIN_KEY_MACHINE: &str =
     "HKLM\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\CameraRenamer.AddIn";
 #[cfg(windows)]
-const COM_ADDIN_KEY_MACHINE_16: &str =
+const COM_ADDIN_WRONG_KEY_MACHINE: &str =
     "HKLM\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Addins\\CameraRenamer.AddIn";
 
-/// RegAsm 会给托管 COM 类写的 .NET 类别标记。
+/// COM 加载项 DLL 的落地位置（64 位 / 32 位各一份）：
+/// `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamerAddIn{64,32}.dll`
 #[cfg(windows)]
-const DOTNET_CATEGORY: &str = "{{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}}";
-
-/// COM 加载项 DLL 的落地位置：`%LOCALAPPDATA%\camera-renamer\addin\CameraRenamer.AddIn.dll`
-#[cfg(windows)]
-pub fn com_dll_path() -> Option<PathBuf> {
+pub fn com_dll_paths() -> Option<(PathBuf, PathBuf)> {
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
-    Some(
-        local
-            .join("camera-renamer")
-            .join("addin")
-            .join("CameraRenamer.AddIn.dll"),
-    )
+    let dir = local.join("camera-renamer").join("addin");
+    Some((
+        dir.join("CameraRenamerAddIn64.dll"),
+        dir.join("CameraRenamerAddIn32.dll"),
+    ))
 }
 
 /// 当前 GUI 程序的路径（`ccr.exe` 调用时自动换成旁边的 `camera-renamer.exe`）。
@@ -631,7 +655,7 @@ pub fn com_user_installed() -> bool {
             .map(|v| parse_dword(&v) == 3)
             .unwrap_or(false)
     };
-    loaded(COM_ADDIN_KEY_16) || loaded(COM_ADDIN_KEY)
+    loaded(COM_ADDIN_KEY)
 }
 
 #[cfg(windows)]
@@ -641,73 +665,148 @@ pub fn com_machine_installed() -> bool {
             .map(|v| parse_dword(&v) == 3)
             .unwrap_or(false)
     };
-    loaded(COM_ADDIN_KEY_MACHINE_16) || loaded(COM_ADDIN_KEY_MACHINE)
+    loaded(COM_ADDIN_KEY_MACHINE)
 }
 
 #[cfg(windows)]
 pub fn com_installed() -> bool {
-    let Some(dll) = com_dll_path() else {
+    let Some((dll64, dll32)) = com_dll_paths() else {
         return false;
     };
-    let dll_ok = std::fs::metadata(&dll)
-        .map(|m| m.len() > 4096)
-        .unwrap_or(false);
-    if !dll_ok {
+    let ok = |p: &std::path::Path| {
+        std::fs::metadata(p)
+            .map(|m| m.len() > 4096)
+            .unwrap_or(false)
+    };
+    if !ok(&dll64) || !ok(&dll32) {
         return false;
     }
     com_user_installed() || com_machine_installed()
 }
 
-/// 在指定根键（`HKCU` / `HKLM`）下写 CLSID、ProgID 与 InprocServer32。
+/// 写单个注册表视图（`/reg:64` 或 `/reg:32`）
 #[cfg(windows)]
-fn write_com_class(root: &str, codebase: &str) -> Result<(), String> {
+fn reg_add_view(
+    key: &str,
+    value: Option<&str>,
+    ty: &str,
+    data: &str,
+    view: &str,
+) -> Result<(), String> {
+    let mut args = vec!["add", key];
+    match value {
+        Some(v) => args.extend(["/v", v]),
+        None => args.push("/ve"),
+    }
+    args.extend(["/t", ty, "/d", data, "/f", view]);
+    reg_cmd(&args)
+}
+
+/// 在指定根键（`HKCU` / `HKLM`）与位数视图下写原生 COM 登记。
+///
+/// 原生 DLL 只需要 `InprocServer32 = DLL 绝对路径`，64 位视图指向 x64 DLL，
+/// 32 位视图指向 x86 DLL；这里先删掉旧键，避免 .NET 时代残留的
+/// `Class/Assembly/CodeBase` 值混在里面。
+#[cfg(windows)]
+fn write_com_class(root: &str, dll: &str, view: &str) -> Result<(), String> {
     let clsid_key = format!("{root}\\Software\\Classes\\CLSID\\{COM_CLSID}");
     let inproc_key = format!("{clsid_key}\\InprocServer32");
     let prog_key = format!("{root}\\Software\\Classes\\{COM_PROG_ID}");
 
-    reg_add_both(&prog_key, None, "REG_SZ", "相机照片工具 PowerPoint 加载项")?;
-    reg_add_both(&prog_key, Some("CLSID"), "REG_SZ", COM_CLSID)?;
-    reg_add_both(&clsid_key, None, "REG_SZ", COM_CLASS)?;
-    reg_add_both(&clsid_key, Some("ProgId"), "REG_SZ", COM_PROG_ID)?;
-    let cat_key = format!("{clsid_key}\\Implemented Categories\\{DOTNET_CATEGORY}");
-    let _ = reg_add_both(&cat_key, None, "REG_SZ", "");
-    reg_add_both(&inproc_key, None, "REG_SZ", "mscoree.dll")?;
-    reg_add_both(&inproc_key, Some("ThreadingModel"), "REG_SZ", "Both")?;
-    reg_add_both(&inproc_key, Some("Class"), "REG_SZ", COM_CLASS)?;
-    reg_add_both(&inproc_key, Some("Assembly"), "REG_SZ", COM_ASSEMBLY)?;
-    reg_add_both(&inproc_key, Some("RuntimeVersion"), "REG_SZ", "v4.0.30319")?;
-    reg_add_both(&inproc_key, Some("CodeBase"), "REG_SZ", codebase)?;
+    let _ = reg_cmd(&["delete", clsid_key.as_str(), "/f", view]);
+    let _ = reg_cmd(&["delete", prog_key.as_str(), "/f", view]);
+
+    reg_add_view(
+        &prog_key,
+        None,
+        "REG_SZ",
+        "相机照片工具 PowerPoint 加载项",
+        view,
+    )?;
+    reg_add_view(&prog_key, Some("CLSID"), "REG_SZ", COM_CLSID, view)?;
+    reg_add_view(&clsid_key, None, "REG_SZ", COM_PROG_ID, view)?;
+    reg_add_view(&clsid_key, Some("ProgId"), "REG_SZ", COM_PROG_ID, view)?;
+    reg_add_view(&inproc_key, None, "REG_SZ", dll, view)?;
+    reg_add_view(&inproc_key, Some("ThreadingModel"), "REG_SZ", "Both", view)?;
     Ok(())
+}
+
+/// PowerShell 里实际实例化一次 COM 类，确认登记能被系统读到。
+/// 失败通常会给出 0x80070002（找不到文件/登记不可见）或 0x80040154（类未注册）。
+#[cfg(windows)]
+pub fn com_activate_test() -> String {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let cls = COM_CLSID.trim_matches(|c| c == '{' || c == '}');
+    let script = format!(
+        "$ErrorActionPreference='Stop'; try {{ $t=[type]::GetTypeFromCLSID([guid]'{cls}'); $o=[Activator]::CreateInstance($t); Write-Output ('OK ' + $o.GetType().FullName) }} catch {{ Write-Output ('ERR 0x{{0:X8}}' -f $_.Exception.HResult) }}"
+    );
+    match std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        Ok(o) => {
+            let s = String::from_utf8_lossy(&o.stdout);
+            if let Some(l) = s.lines().find(|l| l.trim_start().starts_with("OK")) {
+                format!("成功（{}）", l.trim_start().trim_start_matches("OK").trim())
+            } else if let Some(l) = s.lines().find(|l| l.trim_start().starts_with("ERR")) {
+                format!(
+                    "失败（{}）",
+                    l.trim_start().trim_start_matches("ERR").trim()
+                )
+            } else if o.status.success() {
+                "成功".into()
+            } else {
+                format!("未返回结果（退出码 {:?}）", o.status.code())
+            }
+        }
+        Err(e) => format!("无法执行自检：{e}"),
+    }
+}
+
+#[cfg(windows)]
+pub fn powerpoint_running() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    match std::process::Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq POWERPNT.EXE", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        Ok(o) => String::from_utf8_lossy(&o.stdout)
+            .to_ascii_uppercase()
+            .contains("POWERPNT"),
+        Err(_) => false,
+    }
 }
 
 /// 在指定根键下写 PowerPoint 的 Addins 键（LoadBehavior=3：启动时自动加载）。
 #[cfg(windows)]
 fn write_com_office_keys(root: &str) -> Result<(), String> {
     let desc = "相机照片工具 PowerPoint 加载项：在功能区提供常驻的「相机照片工具」选项卡。";
-    let keys = [
-        format!("{root}\\Software\\Microsoft\\Office\\16.0\\PowerPoint\\Addins\\{COM_PROG_ID}"),
-        format!("{root}\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\{COM_PROG_ID}"),
-    ];
-    let mut ok = 0usize;
+    let key = format!("{root}\\Software\\Microsoft\\Office\\PowerPoint\\Addins\\{COM_PROG_ID}");
+
+    // 清掉旧版误写到「PowerPoint 原生加载项」位置的键，否则「PowerPoint 加载项」对话框里
+    // 会留一个位置空白的假条目，也容易被当成两套加载项。
+    for wrong in [COM_ADDIN_WRONG_KEY, COM_ADDIN_WRONG_KEY_MACHINE] {
+        let _ = reg_cmd(&["delete", wrong, "/f", "/reg:64"]);
+        let _ = reg_cmd(&["delete", wrong, "/f", "/reg:32"]);
+    }
+
     let mut last_err = String::new();
-    for key in &keys {
-        let mut good = true;
-        for (name, ty, data) in [
-            ("FriendlyName", "REG_SZ", "相机照片工具"),
-            ("Description", "REG_SZ", desc),
-            ("LoadBehavior", "REG_DWORD", "3"),
-            ("CommandLineSafe", "REG_DWORD", "0"),
-        ] {
-            if let Err(e) = reg_add_both(key, Some(name), ty, data) {
-                last_err = e;
-                good = false;
-            }
-        }
-        if good {
-            ok += 1;
+    for (name, ty, data) in [
+        ("FriendlyName", "REG_SZ", "相机照片工具"),
+        ("Description", "REG_SZ", desc),
+        ("LoadBehavior", "REG_DWORD", "3"),
+        ("CommandLineSafe", "REG_DWORD", "0"),
+    ] {
+        if let Err(e) = reg_add_both(&key, Some(name), ty, data) {
+            last_err = e;
         }
     }
-    if ok > 0 {
+    if last_err.is_empty() {
         Ok(())
     } else {
         Err(last_err)
@@ -715,46 +814,59 @@ fn write_com_office_keys(root: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-pub fn install_com() -> Result<String, String> {
-    if COM_DLL_BYTES.is_empty() {
-        return Err("这个构建没有内置 COM 插件（请使用 Windows 发布包）".into());
-    }
-    let dll =
-        com_dll_path().ok_or_else(|| "找不到 %LOCALAPPDATA%，无法定位安装目录".to_string())?;
-    if let Some(dir) = dll.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
-    }
-
+fn write_dll(dll: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = dll.with_extension("dll.new");
-    std::fs::write(&tmp, COM_DLL_BYTES).map_err(|e| format!("写插件 DLL 失败：{e}"))?;
+    std::fs::write(&tmp, bytes).map_err(|e| format!("写插件 DLL 失败：{e}"))?;
     if dll.exists() {
-        if let Err(e) = std::fs::remove_file(&dll) {
+        if let Err(e) = std::fs::remove_file(dll) {
             let _ = std::fs::remove_file(&tmp);
             return Err(format!("无法覆盖插件 DLL（请先完全退出 PowerPoint）：{e}"));
         }
     }
-    if let Err(e) = std::fs::rename(&tmp, &dll) {
+    if let Err(e) = std::fs::rename(&tmp, dll) {
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("放置插件 DLL 失败：{e}"));
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn install_com() -> Result<String, String> {
+    if COM_DLL64_BYTES.is_empty() || COM_DLL32_BYTES.is_empty() {
+        return Err("这个构建没有内置 COM 插件（请使用 Windows 发布包）".into());
+    }
+    let (dll64, dll32) =
+        com_dll_paths().ok_or_else(|| "找不到 %LOCALAPPDATA%，无法定位安装目录".to_string())?;
+    if let Some(dir) = dll64.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
+    }
+    write_dll(&dll64, COM_DLL64_BYTES)?;
+    write_dll(&dll32, COM_DLL32_BYTES)?;
 
     sync_com_exe_path()?;
 
-    let codebase = format!(
-        "file:///{}",
-        dll.to_string_lossy().replace('\\', "/").replace(' ', "%20")
-    );
+    let s64 = dll64.to_string_lossy().to_string();
+    let s32 = dll32.to_string_lossy().to_string();
 
-    // 当前用户登记：普通权限就能写，普通权限运行的 PowerPoint 能加载
-    write_com_class("HKCU", &codebase)?;
-    write_com_office_keys("HKCU")?;
+    // 当前用户登记：普通权限就能写，普通权限运行的 PowerPoint 读这份。
+    let user_ok = write_com_class("HKCU", &s64, "/reg:64").is_ok()
+        && write_com_class("HKCU", &s32, "/reg:32").is_ok()
+        && write_com_office_keys("HKCU").is_ok();
 
     // 本机登记：Windows 规定高完整性（管理员）进程会忽略 HKCU 的 COM 配置，只认 HKLM。
-    // UAC 关闭的机器、或用户右键「以管理员身份运行」PowerPoint 时就靠这一份。
-    // 没有管理员权限时写不进去，忽略即可，HKCU 那份仍然有效。
-    let machine_cls = write_com_class("HKLM", &codebase).is_ok();
-    let machine_keys = write_com_office_keys("HKLM").is_ok();
-    let machine = machine_cls && machine_keys;
+    // UAC 关闭的机器、或右键「以管理员身份运行」PowerPoint 时靠这一份；无权限时忽略。
+    let machine_ok = write_com_class("HKLM", &s64, "/reg:64").is_ok()
+        && write_com_class("HKLM", &s32, "/reg:32").is_ok()
+        && write_com_office_keys("HKLM").is_ok();
+
+    if !user_ok && !machine_ok {
+        return Err("写 COM 登记失败（HKCU 与 HKLM 都没写进去）".into());
+    }
+
+    // 清掉旧版 .NET 加载项留下的 DLL
+    if let Some(dir) = dll64.parent() {
+        let _ = std::fs::remove_file(dir.join("CameraRenamer.AddIn.dll"));
+    }
 
     // 旧版 Web 加载项如果还登记着，会在「加载项」下拉里多出一个重复入口，顺手撤掉登记。
     // 清单文件本身保留，随时可以用 `ccr addin install` 装回来做退路。
@@ -763,15 +875,27 @@ pub fn install_com() -> Result<String, String> {
         let _ = std::fs::remove_dir_all(wef.join(ADDIN_ID));
     }
 
+    let activation = com_activate_test();
+    let dir = dll64
+        .parent()
+        .map(|d| d.display().to_string())
+        .unwrap_or_default();
+    let restart = if powerpoint_running() {
+        "⚠ PowerPoint 正在运行：请完全退出（任务管理器确认 POWERPNT.EXE 已结束）再重新打开"
+    } else {
+        "完全退出 PowerPoint 再打开：功能区顶部会出现「相机照片工具」选项卡"
+    };
+
     Ok([
-        format!("COM 加载项 DLL 已放到 {}", dll.display()),
-        if machine {
-            "已写入 PowerPoint 加载项登记（当前用户 + 本机 HKLM）".into()
+        format!("COM 加载项 DLL 已放到 {dir}（64/32 位各一份）"),
+        if machine_ok {
+            "已写入 PowerPoint 加载项登记（当前用户 + 本机 HKLM，32/64 位视图）".into()
         } else {
             "已写入 PowerPoint 加载项登记（仅当前用户，不需要管理员）".into()
         },
+        format!("COM 激活自检：{activation}"),
         "已撤掉旧版网页面板的侧载登记，避免「加载项」菜单里出现重复入口".into(),
-        "完全退出 PowerPoint 再打开：功能区顶部会出现「相机照片工具」选项卡".into(),
+        restart.into(),
     ]
     .join("\n"))
 }
@@ -810,14 +934,26 @@ pub fn uninstall_com() -> Result<String, String> {
                 .join("exe-path.txt"),
         );
     }
-    if let Some(dll) = com_dll_path() {
-        if dll.exists() {
-            match std::fs::remove_file(&dll) {
-                Ok(()) => notes.push("已删除插件 DLL".into()),
-                Err(_) => notes
-                    .push("插件 DLL 正被 PowerPoint 占用，完全退出 PowerPoint 后会自动清理".into()),
+    if let Some((dll64, dll32)) = com_dll_paths() {
+        let mut removed = false;
+        let mut locked = false;
+        for dll in [dll64, dll32] {
+            if dll.exists() {
+                match std::fs::remove_file(&dll) {
+                    Ok(()) => removed = true,
+                    Err(_) => locked = true,
+                }
             }
         }
+        if locked {
+            notes.push("插件 DLL 正被 PowerPoint 占用，完全退出 PowerPoint 后会自动清理".into());
+        } else if removed {
+            notes.push("已删除插件 DLL".into());
+        }
+    }
+    // 顺手清理旧版 .NET DLL
+    if let Some(dir) = com_dll_paths().and_then(|(a, _)| a.parent().map(|d| d.to_path_buf())) {
+        let _ = std::fs::remove_file(dir.join("CameraRenamer.AddIn.dll"));
     }
     notes.push("已卸载「相机照片工具」COM 加载项，重启 PowerPoint 生效".into());
     if com_machine_installed() {
@@ -829,17 +965,16 @@ pub fn uninstall_com() -> Result<String, String> {
 /// 程序更新后，如果 COM 插件已安装，自动把新版 DLL 同步到磁盘（下次启动 PowerPoint 生效）。
 #[cfg(windows)]
 pub fn refresh_com_if_installed() -> Option<String> {
-    if COM_DLL_BYTES.is_empty() || !com_installed() {
+    if COM_DLL64_BYTES.is_empty() || COM_DLL32_BYTES.is_empty() || !com_installed() {
         return None;
     }
-    let dll = com_dll_path()?;
-    let same = std::fs::read(&dll)
-        .map(|b| b == COM_DLL_BYTES)
-        .unwrap_or(false);
-    if same {
+    let (dll64, dll32) = com_dll_paths()?;
+    let stale =
+        |p: &std::path::Path, bytes: &[u8]| std::fs::read(p).map(|b| b != bytes).unwrap_or(true);
+    if !stale(&dll64, COM_DLL64_BYTES) && !stale(&dll32, COM_DLL32_BYTES) {
         return None;
     }
-    if std::fs::write(&dll, COM_DLL_BYTES).is_ok() {
+    if write_dll(&dll64, COM_DLL64_BYTES).is_ok() && write_dll(&dll32, COM_DLL32_BYTES).is_ok() {
         Some("已同步更新 PowerPoint 插件 DLL（重启 PowerPoint 生效）".into())
     } else {
         None
@@ -902,20 +1037,23 @@ mod tests {
     }
 
     #[test]
-    fn com_ids_match_csharp_source() {
-        let cs = include_str!("../../../addin-com/Connect.cs");
-        let guid = super::COM_CLSID.trim_matches(|c| c == '{' || c == '}');
-        assert!(cs.contains(guid), "Connect.cs 的 Guid 与 COM_CLSID 不一致");
+    fn com_ids_match_native_source() {
+        let src = include_str!("../../../addin-com/CameraRenamerAddIn.c");
         assert!(
-            cs.contains(super::COM_PROG_ID),
-            "Connect.cs 的 ProgId 与 COM_PROG_ID 不一致"
+            src.contains("0xA3E5C0D4, 0x7B61, 0x4E8A"),
+            "CameraRenamerAddIn.c 的 CLSID 与 COM_CLSID 不一致"
+        );
+        assert!(
+            src.contains(super::COM_PROG_ID),
+            "CameraRenamerAddIn.c 的 ProgId 与 COM_PROG_ID 不一致"
         );
     }
 
     #[test]
     fn com_ribbon_has_custom_tab() {
-        let xml = include_str!("../../../addin-com/customUI.xml");
-        assert!(xml.contains("<tab id=\"CameraRenamerTab\" label=\"相机照片工具\">"));
-        assert!(xml.contains("onAction=\"OnImportPresentation\""));
+        let src = include_str!("../../../addin-com/CameraRenamerAddIn.c");
+        assert!(src.contains("CameraRenamerTab"));
+        assert!(src.contains("相机照片工具"));
+        assert!(src.contains("OnImportPresentation"));
     }
 }

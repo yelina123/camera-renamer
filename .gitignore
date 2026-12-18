@@ -18,8 +18,7 @@ __pycache__/
 *.pyc
 .venv/
 
-# C# 插件构建产物（CI 会先 dotnet build，再复制到 assets 供 exe 内嵌）
-addin-com/bin/
-addin-com/obj/
+# 原生 COM 加载项构建产物（CI 用 addin-com/build.sh 编译后放到 assets 供 exe 内嵌）
 addin-com/out/
-crates/app/assets/CameraRenamer.AddIn.dll
+crates/app/assets/CameraRenamerAddIn64.dll
+crates/app/assets/CameraRenamerAddIn32.dll

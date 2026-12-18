@@ -14,7 +14,7 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 | :-- | :-- |
 | Office | Windows 桌面版 PowerPoint 2016 / 2019 / 2021 / 365（含批量授权版） |
 | 系统 | Windows 10 / 11 |
-| 运行时 | .NET Framework 4.x（Win10/11 自带，不用另装） |
+| 运行时 | 无额外依赖（加载项是原生 COM DLL，不需要 .NET / VSTO / WebView） |
 | 相机 | 已插卡 / 连机，卡里有 `DCIM\100MEDIA` 这类目录 |
 
 ---
@@ -31,9 +31,9 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 
 | 动作 | 位置 | 为什么 |
 | :-- | :-- | :-- |
-| 释放插件 DLL | `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamer.AddIn.dll` | DLL 已内嵌在 exe 里，安装时释放；AnyCPU，32/64 位 Office 都能载入 |
-| 登记 COM 类 | `HKCU\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32`（64/32 位视图都写；管理员时同时写 `HKLM`） | `.NET` COM 加载项的标准登记，指向 `mscoree.dll` + DLL 路径 |
-| 登记加载项 | `HKCU\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn` 与 `...\16.0\...`，`LoadBehavior=3`（管理员时同样写一份到 `HKLM`） | 让 PowerPoint 启动时自动加载 |
+| 释放插件 DLL | `%LOCALAPPDATA%\camera-renamer\addin\CameraRenamerAddIn64.dll` 与 `...32.dll` | 原生 COM DLL 各按位数编一份，直接内嵌在 exe 里，安装时释放 |
+| 登记 COM 类 | `HKCU\Software\Classes\CLSID\{A3E5C0D4-7B61-4E8A-9F42-6D2B1C8E5A90}\InprocServer32`：64 位视图 → x64 DLL，32 位视图 → x86 DLL（管理员时同时写 `HKLM`） | 原生 COM 加载项标准登记，`InprocServer32` 默认值就是 DLL 绝对路径，`ThreadingModel=Both` |
+| 登记加载项 | `HKCU\Software\Microsoft\Office\PowerPoint\Addins\CameraRenamer.AddIn`（**不带 16.0**），`LoadBehavior=3`（管理员时同样写一份到 `HKLM`）；同时删除旧版误写的 `16.0\PowerPoint\Addins\CameraRenamer.AddIn` | 让 PowerPoint 启动时自动加载。带版本号的 `16.0\PowerPoint\Addins` 是 PowerPoint 原生加载项（.ppa/.ppam）的位置，写进去会被当成「PowerPoint 加载项」、位置空白，COM 加载项列表里反而没有它 |
 | 记录主程序路径 | `HKCU\Software\CameraRenamer\ExePath` + `addin\exe-path.txt` | 按钮被点击时找到 `camera-renamer.exe`；程序挪目录后启动一次会自动更新 |
 | 撤掉旧版 Web 登记 | 删除 `Wef\Developer` 下的旧清单登记 | 避免「加载项」下拉里再冒出一个重复入口 |
 
@@ -41,6 +41,10 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 > 右键「以管理员身份运行」的程序）会**忽略 `HKCU\Software\Classes` 下的 COM 登记**，只认 `HKLM`。
 > 只写当前用户登记时，这几种环境里 PowerPoint 就加载不到选项卡（COM 激活报 `0x80070002`）。
 > 普通权限安装写不了 HKLM 属于正常，此时当前用户登记在普通权限运行的 PowerPoint 里有效。
+>
+> **为什么不是 C# / .NET**：.NET 加载项要靠 `mscoree.dll` 做托管激活，依赖机器上的
+> .NET Framework 版本，受上面的完整性级别规则影响也更麻烦；v2.3.2 起整份加载项改为原生 C
+> 编译的 COM DLL，只依赖系统自带的 COM 组件，老 Win10 也不用装任何运行时。
 
 点击「导入当前演示文稿」时：
 
@@ -58,16 +62,19 @@ v2.3 起，插件默认形态是一个 **COM 加载项**：PowerPoint 功能区�
 | 项 | 正常值 | 异常意味着 |
 | :-- | :-- | :-- |
 | COM 插件 | 已安装（功能区独立选项卡） | 未安装：点「安装插件到 PowerPoint」 |
-| COM 文件 | `...\addin\CameraRenamer.AddIn.dll`（存在） | 不存在：被清理了，重新安装 |
-| COM LoadBehavior | `0x3`（3 为自动加载） | 不是 3：被禁用或登记没写成功，重新安装 |
+| COM 文件 64 / 32 | `...\addin\CameraRenamerAddIn64.dll`、`...32.dll`（都存在） | 不存在：被清理了，重新安装 |
+| COM LoadBehavior | `0x3`（3 为自动加载） | 不是 3：被禁用或登记没写成功，重新安装；`0x2` 表示 PowerPoint 曾把它禁用，可在「文件 → 选项 → 加载项 → 禁用项」启用 |
 | COM 本机登记 | 有（HKLM） | 没有且 PowerPoint 以管理员身份运行 / 系统关了 UAC：必须用管理员身份点一次安装/修复 |
+| COM 激活自检 | 成功 | 失败（如 `0x80070002`）：系统读不到 COM 登记，重装一次；仍失败把这一行发出来 |
+| PowerPoint 进程 | 未运行 | 正在运行：安装/重装不会立即生效，先完全退出再重开 |
 | 当前进程 | 普通用户 / 高完整性（管理员） | 高完整性下只认 HKLM；普通权限安装后请用普通权限运行 PowerPoint |
 | Office | `16.0.xxxxx（x64/x86）` | 确认使用的是桌面版 PowerPoint |
 
 常见问题：
 
 - **选项卡没出现，且诊断里「COM 本机登记：没有」**：检查 PowerPoint 是不是以管理员身份运行的（或系统关闭了 UAC）。这种环境下 Windows 会忽略当前用户（HKCU）的 COM 登记，需要用管理员身份打开程序，在设置里点一次「更新 / 修复插件」，把本机登记（HKLM）写上，再重启 PowerPoint。
-- **完全退出 PowerPoint 再开**：只关窗口不算，托盘/后台的 `POWERPNT.EXE` 也要退出。
+- **完全退出 PowerPoint 再开**：只关窗口不算，托盘/后台的 `POWERPNT.EXE` 也要退出（任务管理器里确认）。
+- **COM 激活自检失败**：说明登记没被系统读到。重新点一次「更新 / 修复插件」；如果程序是以管理员身份运行的，确认安装结果显示「当前用户 + 本机 HKLM」。
 - **安装/更新时提示 DLL 被占用**：PowerPoint 还开着，完全退出后再点一次。
 - **组策略禁用所有加载项**：COM 加载项同样会被拦，需要管理员调整信任中心策略。
 - **插件崩了/想停用**：设置页点「卸载插件」，会删掉本用户的登记和 DLL；重装即可恢复。
