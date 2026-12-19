@@ -50,7 +50,7 @@ impl Page {
             Page::Rules => "前缀、起止号、补零位数、固定后缀、强制扩展名",
             Page::Output => "复制到新目录 / 原地重命名 / 直接写进相机",
             Page::Replace => "保留旧文件名，只把内容换成新文件",
-            Page::Ppt => "在 PowerPoint 里点「导入到相机」，或用这里单独导一个文件",
+            Page::Ppt => "把 pptx 拖进来，整窗看进度，完成会明确提示",
             Page::Settings => "设置会自动保存，下次打开还是上次的样子",
         }
     }
@@ -63,8 +63,33 @@ pub enum Msg {
     ReplaceDone(ReplaceReport),
     Scanned(Vec<CameraInfo>),
     Daemon(ccr_service::Running),
+    /// PPT 转换完成，接下来往相机写文件（总数已知）
+    PptWriting(usize),
+    /// PPT 写卡阶段进度
+    PptProgress(usize, usize),
     PptDone(Result<usize, String>),
     Toast(String, bool),
+}
+
+/// PPT 导入覆盖层的阶段。用 enum 而不是散落的 bool，避免「失败态又显示进度」这类错乱。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PptPhase {
+    Converting,
+    Writing,
+    Done,
+    Failed,
+}
+
+/// 整窗导入态需要展示的全部信息。
+#[derive(Clone)]
+pub struct PptImportView {
+    pub name: String,
+    pub target: String,
+    pub phase: PptPhase,
+    pub done: usize,
+    pub total: usize,
+    pub started: f64,
+    pub message: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,6 +100,7 @@ pub enum Action {
     RenameInPlace,
     Replace,
     StopBackground,
+    PptImportAgain,
     ReinstallAddin,
     UninstallAddin,
     None,
@@ -133,6 +159,10 @@ pub struct App {
     pub quick: Option<QuickPlan>,
     pub ppt_path: Option<PathBuf>,
     pub ppt_engine: Option<String>,
+    /// 当前正在展示的整窗导入态（转换 / 写卡 / 完成 / 失败），None 表示没有导入在进行
+    pub ppt_import: Option<PptImportView>,
+    /// 最近一次成功的结果，留在 PPT 页提醒「已经导过了」
+    pub ppt_last: Option<(String, usize, f64)>,
     pub addin_note: Option<String>,
     pub settings_tab: usize,
 
@@ -175,6 +205,8 @@ impl App {
             quick: None,
             ppt_path: None,
             ppt_engine: None,
+            ppt_import: None,
+            ppt_last: None,
             addin_note: None,
             settings_tab: 0,
             tx,
@@ -431,16 +463,51 @@ impl App {
                     self.daemon = Some(running);
                     self.daemon_attached = true;
                 }
+                Msg::PptWriting(total) => {
+                    if let Some(st) = &mut self.ppt_import {
+                        st.phase = PptPhase::Writing;
+                        st.total = total;
+                        st.done = 0;
+                    }
+                }
+                Msg::PptProgress(done, total) => {
+                    if let Some(st) = &mut self.ppt_import {
+                        st.phase = PptPhase::Writing;
+                        st.done = done;
+                        st.total = total;
+                    }
+                }
                 Msg::PptDone(Ok(n)) => {
                     self.busy = false;
                     self.progress = None;
-                    self.toast(format!("已导入 {n} 页到相机"), false);
+                    let name = self
+                        .ppt_import
+                        .as_ref()
+                        .map(|s| s.name.clone())
+                        .unwrap_or_default();
+                    let target = self
+                        .ppt_import
+                        .as_ref()
+                        .map(|s| s.target.clone())
+                        .unwrap_or_default();
+                    if let Some(st) = &mut self.ppt_import {
+                        st.phase = PptPhase::Done;
+                        st.done = n;
+                        st.total = n;
+                        st.message = format!("{n} 页已写入 {target}");
+                    }
+                    self.ppt_last = Some((name, n, self.now()));
                     self.scan_cameras();
                 }
                 Msg::PptDone(Err(e)) => {
                     self.busy = false;
                     self.progress = None;
-                    self.info("PPT 导入失败", e);
+                    if let Some(st) = &mut self.ppt_import {
+                        st.phase = PptPhase::Failed;
+                        st.message = e.clone();
+                    } else {
+                        self.info("PPT 导入失败", e);
+                    }
                 }
                 Msg::Toast(text, danger) => self.toast(text, danger),
             }
@@ -454,7 +521,10 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(120));
             }
         }
-        if self.busy {
+        if self.ppt_import.is_some() {
+            // 覆盖层里有动画，保持较高帧率；完成后也继续重绘直到用户点「完成」
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        } else if self.busy {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
     }
@@ -711,10 +781,6 @@ impl App {
         let Some(first) = ppts.first().cloned() else {
             return;
         };
-        let name = first
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
         self.page = Page::Ppt;
         self.ppt_path = Some(first.clone());
 
@@ -735,13 +801,10 @@ impl App {
             );
             return;
         }
-        let folder = self.cameras[0].folder.clone();
-        let extra = if ppts.len() > 1 {
-            "（一次只导一个 PPT，已选第一个）"
-        } else {
-            ""
-        };
-        self.toast(format!("正在导入「{name}」到 {folder}…{extra}"), false);
+        if ppts.len() > 1 {
+            // 不打断导入，只在结果页下方补一句说明
+            self.toast("一次只导一个 PPT，已选第一个", false);
+        }
         self.import_ppt(first);
     }
 
@@ -750,6 +813,26 @@ impl App {
             self.toast("未检测到相机：插卡后点「重新检测」", true);
             return;
         };
+        // 已经在导入（或结果页还没关）时直接忽略，避免重复点 / 重复拖造成写卡两次
+        if self.ppt_import.is_some() {
+            self.toast("这次导入还没结束，请勿重复操作", true);
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.display().to_string());
+        self.ppt_import = Some(PptImportView {
+            name: name.clone(),
+            target: cam.folder.clone(),
+            phase: PptPhase::Converting,
+            done: 0,
+            total: 0,
+            started: self.now(),
+            message: String::new(),
+        });
+        self.ppt_path = Some(path.clone());
+
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         self.busy = true;
@@ -762,6 +845,8 @@ impl App {
                     let mut items: Vec<FileItem> =
                         conv.files.iter().map(|p| FileItem::new(p)).collect();
                     sort_items(&mut items, SortKey::Name, true);
+                    let total = items.len();
+                    let _ = tx.send(Msg::PptWriting(total));
                     let rule = Rule {
                         prefix: cam.prefix.clone(),
                         start: cam.next_num(),
@@ -777,7 +862,10 @@ impl App {
                         &names,
                         &cam.root,
                         Conflict::Skip,
-                        &mut |_, _| {},
+                        &mut |d, t| {
+                            let _ = tx.send(Msg::PptProgress(d, t));
+                            ctx.request_repaint();
+                        },
                     );
                     let _ = std::fs::remove_dir_all(&conv.dir);
                     if rep.failed > 0 || rep.aborted.is_some() {
@@ -888,6 +976,222 @@ impl App {
         }
     }
 
+    /// 转换/写卡阶段的动画圆盘与进度条。
+    fn ppt_progress_visual(&self, ui: &mut egui::Ui, st: &PptImportView, now: f64) {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(120.0, 120.0), egui::Sense::hover());
+        let c = rect.center();
+        let p = ui.painter();
+
+        // 外圈 12 个点，头尾 4 个点亮，像一圈光在绕
+        for i in 0..12 {
+            let a = (i as f32 / 12.0) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+            let pos = egui::pos2(c.x + a.cos() * 42.0, c.y + a.sin() * 42.0);
+            p.circle_filled(pos, 5.0, ACCENT_WEAK);
+        }
+        let head = (((now - st.started) * 9.0) as usize) % 12;
+        for k in 0..4 {
+            let i = (head + 12 - k) % 12;
+            let a = (i as f32 / 12.0) * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+            let pos = egui::pos2(c.x + a.cos() * 42.0, c.y + a.sin() * 42.0);
+            let alpha = 255u8.saturating_sub((k * 55) as u8);
+            p.circle_filled(
+                pos,
+                5.5,
+                Color32::from_rgba_unmultiplied(0, 0x67, 0xC0, alpha),
+            );
+        }
+        // 中间的幻灯片图标
+        let icon = egui::Rect::from_center_size(c, egui::vec2(38.0, 25.0));
+        p.rect_filled(icon, Rounding::same(3.0), ACCENT_WEAK);
+        p.rect_stroke(
+            icon,
+            Rounding::same(3.0),
+            egui::Stroke::new(1.5_f32, ACCENT),
+        );
+        for row in 0..3 {
+            let y = icon.top() + 7.0 + row as f32 * 5.0;
+            p.line_segment(
+                [
+                    egui::pos2(icon.left() + 6.0, y),
+                    egui::pos2(icon.right() - 6.0 - row as f32 * 4.0, y),
+                ],
+                egui::Stroke::new(1.2_f32, ACCENT),
+            );
+        }
+
+        ui.add_space(6.0);
+        ui.label(RichText::new("正在导入演示文稿").size(19.0).strong());
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(RichText::new(&st.name).size(12.5).color(DIM)).truncate());
+
+        ui.add_space(14.0);
+        let (stage, hint) = match st.phase {
+            PptPhase::Converting => (
+                "正在把幻灯片转成图片…",
+                "调用本机 PowerPoint / LibreOffice，请稍候",
+            ),
+            PptPhase::Writing => ("正在写入相机…", st.target.as_str()),
+            _ => ("", ""),
+        };
+        ui.label(RichText::new(stage).size(14.0).strong());
+        ui.label(theme::dim(hint));
+        ui.add_space(10.0);
+
+        if st.phase == PptPhase::Writing && st.total > 0 {
+            let frac = (st.done as f32 / st.total as f32).clamp(0.0, 1.0);
+            ui.add(
+                egui::ProgressBar::new(frac)
+                    .desired_width(360.0)
+                    .text(format!("{}/{} 页", st.done, st.total)),
+            );
+        } else {
+            // 转换阶段总页数未知，用一段循环滚动的蓝色进度条表示「在工作」
+            let (bar, _) = ui.allocate_exact_size(egui::vec2(360.0, 8.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(bar, Rounding::same(4.0), ACCENT_WEAK);
+            let seg = bar.width() * 0.3;
+            let cycle = (((now - st.started) * 0.6) % 1.0) as f32;
+            let x0 = bar.left() + (bar.width() + seg) * cycle - seg;
+            let x1 = (x0 + seg).min(bar.right());
+            let x0 = x0.max(bar.left());
+            if x1 > x0 {
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(
+                        egui::pos2(x0, bar.top()),
+                        egui::vec2(x1 - x0, bar.height()),
+                    ),
+                    Rounding::same(4.0),
+                    ACCENT,
+                );
+            }
+        }
+        ui.add_space(8.0);
+        ui.label(theme::caption(format!("已用时 {:.0} 秒", now - st.started)));
+    }
+
+    /// 完成/失败结果页：大图标 + 明确结论，防止用户以为没导入而重复操作。
+    fn ppt_result_visual(&self, ui: &mut egui::Ui, st: &PptImportView) {
+        let ok = st.phase == PptPhase::Done;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+        let c = rect.center();
+        let p = ui.painter();
+        let fill = if ok {
+            Color32::from_rgb(0xE3, 0xF4, 0xEA)
+        } else {
+            Color32::from_rgb(0xFB, 0xE9, 0xE7)
+        };
+        let stroke_col = if ok { OK } else { DANGER };
+        p.circle_filled(c, 36.0, fill);
+        p.circle_stroke(c, 36.0, egui::Stroke::new(2.0_f32, stroke_col));
+        if ok {
+            let s = egui::Stroke::new(3.5_f32, OK);
+            p.line_segment(
+                [
+                    egui::pos2(c.x - 14.0, c.y),
+                    egui::pos2(c.x - 4.0, c.y + 11.0),
+                ],
+                s,
+            );
+            p.line_segment(
+                [
+                    egui::pos2(c.x - 4.0, c.y + 11.0),
+                    egui::pos2(c.x + 16.0, c.y - 12.0),
+                ],
+                s,
+            );
+        } else {
+            let s = egui::Stroke::new(3.5_f32, DANGER);
+            p.line_segment([egui::pos2(c.x, c.y - 15.0), egui::pos2(c.x, c.y + 8.0)], s);
+            p.circle_filled(egui::pos2(c.x, c.y + 17.0), 2.5, DANGER);
+        }
+
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(if ok { "导入完成" } else { "导入失败" })
+                .size(20.0)
+                .strong()
+                .color(stroke_col),
+        );
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(RichText::new(&st.name).size(12.5).color(DIM)).truncate());
+        ui.add_space(10.0);
+        ui.add(
+            egui::Label::new(RichText::new(&st.message).size(13.0).color(if ok {
+                TEXT
+            } else {
+                DANGER
+            }))
+            .wrap(),
+        );
+        if ok {
+            ui.add_space(10.0);
+            ui.label(theme::caption("已写入相机，请勿重复导入同一份 PPT"));
+        }
+    }
+
+    /// 整窗导入覆盖层：压暗背景 + 居中卡片，覆盖整个窗口内容区。
+    fn ppt_import_ui(&mut self, ctx: &egui::Context) {
+        let Some(st) = self.ppt_import.clone() else {
+            return;
+        };
+        let screen = ctx.screen_rect();
+        let now = self.now();
+        let mut dismiss = false;
+
+        egui::Window::new("ccr-ppt-import")
+            .id(egui::Id::new("ccr-ppt-import"))
+            .title_bar(false)
+            .resizable(false)
+            .movable(false)
+            .collapsible(false)
+            .fixed_rect(screen)
+            .frame(egui::Frame::none())
+            .show(ctx, |ui| {
+                ui.painter()
+                    .rect_filled(screen, 0.0, Color32::from_black_alpha(74));
+                ui.vertical_centered(|ui| {
+                    let top = ((screen.height() - 430.0) * 0.30).max(20.0);
+                    ui.add_space(top);
+                    egui::Frame::none()
+                        .fill(CARD)
+                        .rounding(Rounding::same(16.0))
+                        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+                        .shadow(egui::epaint::Shadow {
+                            offset: egui::vec2(0.0, 12.0),
+                            blur: 40.0,
+                            spread: 0.0,
+                            color: Color32::from_black_alpha(52),
+                        })
+                        .inner_margin(egui::Margin::same(26.0))
+                        .show(ui, |ui| {
+                            ui.set_width(400.0);
+                            ui.vertical_centered(|ui| {
+                                match st.phase {
+                                    PptPhase::Converting | PptPhase::Writing => {
+                                        self.ppt_progress_visual(ui, &st, now);
+                                    }
+                                    PptPhase::Done | PptPhase::Failed => {
+                                        self.ppt_result_visual(ui, &st);
+                                    }
+                                }
+                                ui.add_space(18.0);
+                                if st.phase == PptPhase::Done || st.phase == PptPhase::Failed {
+                                    if theme::primary(ui, "完成").clicked() {
+                                        dismiss = true;
+                                    }
+                                } else {
+                                    ui.label(theme::caption("导入期间请勿重复拖入或点按钮"));
+                                }
+                            });
+                        });
+                });
+            });
+
+        if dismiss {
+            self.ppt_import = None;
+        }
+    }
+
     fn dialog_ui(&mut self, ctx: &egui::Context) {
         let Some(dlg) = &self.dialog else { return };
 
@@ -977,6 +1281,11 @@ impl App {
                     Action::RenameInPlace => self.start_rename_in_place(),
                     Action::Replace => self.run_replace(),
                     Action::StopBackground => self.stop_background(),
+                    Action::PptImportAgain => {
+                        if let Some(p) = self.ppt_path.clone() {
+                            self.import_ppt(p);
+                        }
+                    }
                     Action::ReinstallAddin => match crate::addin::clear_cache() {
                         Ok(()) => {
                             self.install_legacy_addin();
@@ -1068,7 +1377,42 @@ impl eframe::App for App {
                 .collect()
         });
         if !dropped.is_empty() {
-            self.on_drop(dropped);
+            match self.ppt_import.as_ref().map(|s| s.phase) {
+                Some(PptPhase::Converting) | Some(PptPhase::Writing) => {
+                    self.toast("正在导入，请勿重复拖入", true);
+                }
+                Some(PptPhase::Done) | Some(PptPhase::Failed) => {
+                    self.toast("请先点「完成」关闭导入结果", false);
+                }
+                None => {
+                    let ppt = dropped.iter().find(|p| is_ppt(p)).cloned();
+                    let same_as_last = ppt
+                        .as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| {
+                            let n = n.to_string_lossy().to_string();
+                            self.ppt_last
+                                .as_ref()
+                                .map(|(last, _, _)| last == &n)
+                                .unwrap_or(false)
+                        })
+                        .unwrap_or(false);
+                    if same_as_last {
+                        self.ppt_path = ppt;
+                        self.dialog = Some(Dialog {
+                            title: "再次导入？".into(),
+                            body: "这份 PPT 刚刚已经导入过一次。再导一次会在相机里接着往后编号，确定继续吗？"
+                                .into(),
+                            yes: "仍然导入".into(),
+                            cancel: Some("取消".into()),
+                            action: Action::PptImportAgain,
+                            danger: false,
+                        });
+                    } else {
+                        self.on_drop(dropped);
+                    }
+                }
+            }
         }
 
         egui::CentralPanel::default()
@@ -1095,6 +1439,7 @@ impl eframe::App for App {
             });
 
         self.dialog_ui(ctx);
+        self.ppt_import_ui(ctx);
         self.toast_ui(ctx);
     }
 

@@ -66,16 +66,14 @@ jobs:
           files: camera-renamer-windows-x64-v*.zip
           generate_release_notes: true
           body: |
-            相机照片工具 v2.3.3 —— 修复**即点即用（Click-to-Run）Office 看不到 COM 加载项**的问题。
+            相机照片工具 v2.3.4 —— PPT 拖拽导入的整窗体验升级（PowerPoint 插件功能暂停开发）。
 
-            - 新增 C2R 虚拟注册表登记：Office 365 / 2021 默认的即点即用安装会把
-              `HKLM\Software\...` 映射到 `HKLM\Software\Microsoft\Office\ClickToRun\REGISTRY\MACHINE\Software\...`。
-              之前只写普通 HKCU/HKLM 时，「文件 → 选项 → 加载项 → COM 加载项」列表是空的、
-              功能区也没有「相机照片工具」选项卡
-            - 同时写入 C2R 虚拟 `Classes` 下的 CLSID 登记（x64 / x86），保证 PowerPoint 内激活正常
-            - 安装时清除 PowerPoint 的 `Resiliency\DisabledItems` / `CrashingAddinList` 记录，
-              避免加载项曾失败一次后被永久隐藏
-            - 诊断新增「C2R 虚拟登记」「禁用/崩溃记录」「COM 加载项策略」三行
-            - 其余不变：原生 COM DLL（x64/x86，不依赖 .NET）、不带 16.0 的 Addins 位置、
-              图标打包进 exe、PPT 拖到程序直接导入
+            - 把 pptx 拖进窗口或桌面快捷方式后，**整个窗口**切换到导入态：旋转光点动画、
+              时间计数，以及「正在转换幻灯片 / 正在写入相机」的明确阶段提示
+            - 写卡阶段显示真实进度条（已写入 / 总页数），转换阶段显示循环进度条
+            - 完成后是一整屏的绿色成功提示（含文件名、页数、目标相机），必须点「完成」才关闭；
+              失败时同样有醒目的红色结果页。PPT 页还会保留「上次导入已完成」卡片
+            - 导入过程中再拖入会被拦下并提示；完成后重复拖同一个文件会先弹确认，
+              避免同一份 PPT 被反复写进相机
+            - 发布包文件名现在固定带版本号：`camera-renamer-windows-x64-v<版本>.zip`
             - 说明见 [docs/addin.md](https://github.com/yelina123/camera-renamer/blob/main/docs/addin.md)

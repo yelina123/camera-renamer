@@ -1082,26 +1082,35 @@ impl App {
     // PPT 导入
     // ==================================================================
     pub fn ppt_page(&mut self, ui: &mut egui::Ui) {
-        card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(section("在 PowerPoint 里直接导入"));
-                    ui.label(dim(
-                        "插件安装、服务状态、证书都在「设置 → PowerPoint 插件」里。",
-                    ));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if secondary(ui, "打开插件设置").clicked() {
-                        self.settings_tab = 1;
-                        self.page = Page::Settings;
-                    }
+        if let Some((name, n, at)) = &self.ppt_last {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("✓").size(20.0).color(OK));
+                    ui.vertical(|ui| {
+                        ui.label(section("上次导入已完成"));
+                        ui.label(dim(format!("{name} · {n} 页 · 已写进相机，请勿重复导入")));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(caption(format!(
+                            "{} 秒前",
+                            (self.now() - *at).max(0.0) as u64
+                        )));
+                    });
                 });
             });
+            ui.add_space(10.0);
+        }
+
+        card(ui, |ui| {
+            ui.label(section("拖进来，自动导入"));
+            ui.label(dim(
+                "把 pptx / ppt / pptm 拖到这个窗口，或拖到桌面快捷方式上。整个窗口会显示导入动画和进度，完成后会明确提示，不会让人重复导入。",
+            ));
         });
 
         ui.add_space(10.0);
         card(ui, |ui| {
-            ui.label(section("单独导一个 pptx"));
+            ui.label(section("或者，选一个 pptx"));
             ui.label(dim(
                 "不想装插件也行：选一个 pptx，程序会调用本机 PowerPoint（或 LibreOffice）把幻灯片转成 JPG，再接续编号写卡。也可以直接把 pptx 拖到程序或桌面快捷方式上，自动开始导入。",
             ));
@@ -1143,9 +1152,6 @@ impl App {
                 && can
             {
                 if let Some(p) = self.ppt_path.clone() {
-                    if let Some(c) = self.cameras.first() {
-                        self.toast(format!("正在导入到 {}…", c.folder), false);
-                    }
                     self.import_ppt(p);
                 }
             }
@@ -1155,21 +1161,6 @@ impl App {
                         .size(11.5)
                         .color(WARN),
                 );
-            }
-        });
-
-        ui.add_space(10.0);
-        card(ui, |ui| {
-            ui.label(section("插件怎么装（一次就好）"));
-            ui.add_space(4.0);
-            for step in [
-                "1. 点上面的「安装插件到 PowerPoint」：清单写到 %LOCALAPPDATA%\\camera-renamer\\addin，并在 Office 侧载表登记；证书装进当前用户信任区。不需要管理员权限。",
-                "2. 完全退出 PowerPoint（任务管理器里确认 POWERPNT.EXE 没了），再重新打开。",
-                "3. 「开始」选项卡右侧出现「相机照片工具」组，点「导入到相机」。",
-                "4. 没出现：先点「诊断」；再试 文件 → 选项 → 信任中心 → 信任中心设置 → 受信任的加载项目录，勾上「下次启动 Office 时清除所有已启动的 Web 加载项缓存」，然后重启 Office。",
-            ] {
-                ui.label(dim(step));
-                ui.add_space(3.0);
             }
         });
     }
