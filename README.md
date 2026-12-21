@@ -14,7 +14,7 @@
 [![egui](https://img.shields.io/badge/UI-egui%2Feframe-2563EB)](https://github.com/emilk/egui)
 [![Release](https://img.shields.io/github/v/release/yelina123/camera-renamer?color=2563EB&label=release)](https://github.com/yelina123/camera-renamer/releases)
 [![Downloads](https://img.shields.io/github/downloads/yelina123/camera-renamer/total?color=2563EB)](https://github.com/yelina123/camera-renamer/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 [下载 Windows 版](https://github.com/yelina123/camera-renamer/releases/latest)　·　[三步上手](#三步完事)　·　[PPT 插件](#powerpoint-插件)　·　[常见问题](#常见问题)
 
